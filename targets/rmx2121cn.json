@@ -24,7 +24,7 @@
   },
   "target": {
     "android_kernel_branch": "android17-6.18",
-    "board_port_status": "minimal_ack_draft_blocked_by_oem_dtbo_dependencies"
+    "board_port_status": "oem_base_dtbo_host_route_verified_memory_fixed_qemu_only_pending_device_probe"
   },
   "verification": {
     "hardware_evidence": "USB device observations and normal-boot diagnostic FDT, 2026-10-28",
@@ -65,6 +65,11 @@
     "minimal_ack_build_run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/41166304335",
     "minimal_ack_report": "reports/minimal-ack-20261031.json",
     "minimal_ack_device_boot_success": null,
-    "reserved_memory_contract_report": "reports/reserved-memory-contract-20261031.json"
+    "reserved_memory_contract_report": "reports/reserved-memory-contract-20261031.json",
+    "boot_contract_report": "reports/boot-contract-20261206.json",
+    "oem_dtbo_host_preserved_base_success": true,
+    "ack_reserved_memory_qemu_success": true,
+    "oem_4_14_memory_probe_build_success": true,
+    "oem_4_14_memory_probe_device_success": null
   }
 }

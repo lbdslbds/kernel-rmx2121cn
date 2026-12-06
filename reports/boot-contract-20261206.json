@@ -1,0 +1,687 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-06",
+  "status": "DTBO host contract and both ACK reserved-memory QEMU layouts verified",
+  "ci": {
+    "boot_contract": {
+      "run_url": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/47650953188",
+      "head": "4cdd35674b3c08151ea9f5604a45c7d8545c64df",
+      "conclusion": "success"
+    },
+    "oem_probe": {
+      "run_url": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/47648906176",
+      "head": "ca55e722ee5fafeb7ef768a1a3a865397f63f9a2",
+      "conclusion": "success",
+      "artifact_name": "RMX2121CN-kernel414-memprobe-6"
+    }
+  },
+  "dtbo": {
+    "retained_oem_pair": "original boot independent base DT table and DTBO entry 5",
+    "cloud_projection": {
+      "schema_version": 1,
+      "passed": true,
+      "overlay_index": 5,
+      "dtc_version": "Version: DTC 1.7.0",
+      "contract_sha256": "cec02b406b506e0344f9351302a4fdba5abb37014059a7bbcd69a8a12d477186",
+      "external_symbols": 58,
+      "external_fixups": 177,
+      "external_target_selectors": 89,
+      "resolved_payload_properties": 115,
+      "fragments": 89,
+      "status_overrides": 29,
+      "minimal_base_rejected": true,
+      "projected_base_applied": true,
+      "root_marker_only_difference": true,
+      "oem_exact_host_apply": null,
+      "bootloader_execution_verified": false
+    },
+    "local_exact_originals": {
+      "merged_nodes": 1212,
+      "merged_properties": 6632,
+      "merged_sha256": "e7e1b1f46ff92cbf33767e38d56912b27335102a42f6ac457d4ea07d1cab43f5",
+      "all_projected_metadata_rechecked": true
+    },
+    "inference": "The known-good base preserves the OEM overlay operands. LK delivery with a 6.18 payload remains unmeasured."
+  },
+  "memory": {
+    "old_boot_scenarios": [
+      "normal_original_414",
+      "normal_compiled_run2_414",
+      "normal_compiled_run5_414"
+    ],
+    "known_bases_matched_per_4_14_replay": 8,
+    "fdt_header_assumption_not_measured": true,
+    "matches_with_and_without_declared_fdt_reservation": true,
+    "known_base_changes": [
+      {
+        "node": "/reserved-memory/reserve-memory-ssmr",
+        "oem_4_14": "0x23fffe000",
+        "ack_6_18_qemu_dynamic": "0x23fffd000",
+        "ack_6_18_qemu_fixed": "0x23fffe000"
+      },
+      {
+        "node": "/reserved-memory/consys-reserve-memory",
+        "oem_4_14": "0xbd100000",
+        "ack_6_18_qemu_dynamic": "0xbd200000",
+        "ack_6_18_qemu_fixed": "0xbd100000"
+      },
+      {
+        "node": "/reserved-memory/gps-reserve-memory",
+        "oem_4_14": "0xbd600000",
+        "ack_6_18_qemu_dynamic": "0xbd100000",
+        "ack_6_18_qemu_fixed": "0xbd600000"
+      }
+    ],
+    "dynamic_allocations_matching_ack_model": 12,
+    "of_reservations_each_layout": 42,
+    "no_map_regions_each_layout": 36,
+    "fixed_layout_uses_four_model_only_bases": [
+      "/reserved-memory/reserve-memory-dram_r0_dummy_read",
+      "/reserved-memory/reserve-memory-dram_r1_dummy_read",
+      "/reserved-memory/reserve-memory-mcupm_share",
+      "/reserved-memory/reserve-memory-sspm_share"
+    ],
+    "zmc_mib": {
+      "old_request": 848,
+      "old_cma": 576,
+      "old_returned": 272,
+      "qemu_both_reserved": 848
+    },
+    "qemu": {
+      "schema_version": 1,
+      "passed": true,
+      "kernel_sha256": "b451d5aad01f18bf93b245c4c1c138a373f529b1df6ec3bafec3046e7ee676df",
+      "kernel_release": "6.18.33-rmx2121-minimal-core",
+      "guest_ram_mib": 8192,
+      "firmware_or_phone_executed": false,
+      "qemu_virt_synthetic_tree": true,
+      "dynamic_qemu_differed_from_confirmed_oem": [
+        "/reserved-memory/reserve-memory-ssmr",
+        "/reserved-memory/consys-reserve-memory",
+        "/reserved-memory/gps-reserve-memory"
+      ],
+      "dynamic_qemu_differed_from_ack_replay": [],
+      "fixed_layout_has_four_unmeasured_model_inputs": true,
+      "zmc_fixed_policy": "Keep entire request reserved, without OEM CMA semantics",
+      "layouts": {
+        "dynamic": {
+          "qemu_pid1_passed": true,
+          "of_reservations": {
+            "/reserved-memory/zone-movable-cma-memory": {
+              "start": "0x20a000000",
+              "end_exclusive": "0x23f000000",
+              "bytes": 889192448,
+              "no_map": false
+            },
+            "/reserved-memory/reserve-memory-dram_r1_dummy_read": {
+              "start": "0x23fffe000",
+              "end_exclusive": "0x23ffff000",
+              "bytes": 4096,
+              "no_map": false
+            },
+            "/reserved-memory/reserve-memory-dram_r0_dummy_read": {
+              "start": "0x73fff000",
+              "end_exclusive": "0x74000000",
+              "bytes": 4096,
+              "no_map": false
+            },
+            "/reserved-memory/reserve-memory-ssmr": {
+              "start": "0x23fffd000",
+              "end_exclusive": "0x23fffe000",
+              "bytes": 4096,
+              "no_map": true
+            },
+            "/reserved-memory/ion-carveout-heap": {
+              "start": "0xbff64000",
+              "end_exclusive": "0xbff70000",
+              "bytes": 49152,
+              "no_map": true
+            },
+            "/reserved-memory/consys-reserve-memory": {
+              "start": "0xbd200000",
+              "end_exclusive": "0xbd650000",
+              "bytes": 4521984,
+              "no_map": true
+            },
+            "/reserved-memory/wifi-reserve-memory": {
+              "start": "0xbc000000",
+              "end_exclusive": "0xbcf20000",
+              "bytes": 15859712,
+              "no_map": true
+            },
+            "/reserved-memory/gps-reserve-memory": {
+              "start": "0xbd100000",
+              "end_exclusive": "0xbd200000",
+              "bytes": 1048576,
+              "no_map": true
+            },
+            "/reserved-memory/reserve-memory-sspm_share": {
+              "start": "0x9f0f0000",
+              "end_exclusive": "0x9fa00000",
+              "bytes": 9502720,
+              "no_map": true
+            },
+            "/reserved-memory/reserve-memory-adsp_share": {
+              "start": "0x76750000",
+              "end_exclusive": "0x77110000",
+              "bytes": 10223616,
+              "no_map": true
+            },
+            "/reserved-memory/reserve-memory-scp_share": {
+              "start": "0x8d000000",
+              "end_exclusive": "0x8d300000",
+              "bytes": 3145728,
+              "no_map": true
+            },
+            "/reserved-memory/reserve-memory-mcupm_share": {
+              "start": "0x9eef0000",
+              "end_exclusive": "0x9f0f0000",
+              "bytes": 2097152,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-30-DPM-reserved": {
+              "start": "0xffc70000",
+              "end_exclusive": "0xffe00000",
+              "bytes": 1638400,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-29-mediatek,reserve-memory-adsp": {
+              "start": "0x74000000",
+              "end_exclusive": "0x74e30000",
+              "bytes": 14876672,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-28-ap_md_c_smem": {
+              "start": "0x88000000",
+              "end_exclusive": "0x8c960000",
+              "bytes": 76939264,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-27-ap_md_nc_smem": {
+              "start": "0x8e000000",
+              "end_exclusive": "0x8f800000",
+              "bytes": 25165824,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-26-md_mem_usage": {
+              "start": "0xf81d0000",
+              "end_exclusive": "0xfc000000",
+              "bytes": 65208320,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-25-md_mem_usage": {
+              "start": "0xe2000000",
+              "end_exclusive": "0xe8e50000",
+              "bytes": 115671040,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-24-md_mem_usage": {
+              "start": "0xe1000000",
+              "end_exclusive": "0xe1150000",
+              "bytes": 1376256,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-23-md_mem_usage": {
+              "start": "0xde000000",
+              "end_exclusive": "0xe0350000",
+              "bytes": 37027840,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-22-ccci_tag_mem": {
+              "start": "0xbff70000",
+              "end_exclusive": "0xbff80000",
+              "bytes": 65536,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-21-SCP-reserved": {
+              "start": "0x9fa00000",
+              "end_exclusive": "0x9ff00000",
+              "bytes": 5242880,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-20-SPM-reserved": {
+              "start": "0x75700000",
+              "end_exclusive": "0x75710000",
+              "bytes": 65536,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-19-vpu_binary": {
+              "start": "0xbd740000",
+              "end_exclusive": "0xbfe00000",
+              "bytes": 40632320,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-18-framebuffer": {
+              "start": "0x77110000",
+              "end_exclusive": "0x78f00000",
+              "bytes": 31391744,
+              "no_map": false
+            },
+            "/reserved-memory/mblock-17-minirdump": {
+              "start": "0x4d0f0000",
+              "end_exclusive": "0x4d100000",
+              "bytes": 65536,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-16-pstore": {
+              "start": "0x4d010000",
+              "end_exclusive": "0x4d0f0000",
+              "bytes": 917504,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-15-aee_debug_kinfo": {
+              "start": "0x4d000000",
+              "end_exclusive": "0x4d010000",
+              "bytes": 65536,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-14-PICACHU": {
+              "start": "0xffe00000",
+              "end_exclusive": "0xffe80000",
+              "bytes": 524288,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-13-MCUPM-reserved": {
+              "start": "0x7e900000",
+              "end_exclusive": "0x7ea00000",
+              "bytes": 1048576,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-12-tee-reserved": {
+              "start": "0x78f00000",
+              "end_exclusive": "0x7e400000",
+              "bytes": 89128960,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-11-SSPM-reserved": {
+              "start": "0x7feb0000",
+              "end_exclusive": "0x7ffb0000",
+              "bytes": 1048576,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-10-tee-secmem": {
+              "start": "0x7e400000",
+              "end_exclusive": "0x7e800000",
+              "bytes": 4194304,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-9-atf-log-reserved": {
+              "start": "0xbfe00000",
+              "end_exclusive": "0xbfe40000",
+              "bytes": 262144,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-8-atf-ramdump-reserved": {
+              "start": "0xbff80000",
+              "end_exclusive": "0xc0000000",
+              "bytes": 524288,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-7-atf-reserved": {
+              "start": "0x4ce00000",
+              "end_exclusive": "0x4d000000",
+              "bytes": 2097152,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-6-log_store": {
+              "start": "0x7ffbf000",
+              "end_exclusive": "0x7ffff000",
+              "bytes": 262144,
+              "no_map": false
+            },
+            "/reserved-memory/mblock-5-gz-log": {
+              "start": "0x7e800000",
+              "end_exclusive": "0x7e841000",
+              "bytes": 266240,
+              "no_map": false
+            },
+            "/reserved-memory/mblock-4-gz": {
+              "start": "0x7ea00000",
+              "end_exclusive": "0x7fe00000",
+              "bytes": 20971520,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-3-emi_mbist_buf": {
+              "start": "0x7ffff000",
+              "end_exclusive": "0x80000000",
+              "bytes": 4096,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-2-dramc-rk1": {
+              "start": "0x23ffff000",
+              "end_exclusive": "0x240000000",
+              "bytes": 4096,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-1-dramc-rk0": {
+              "start": "0x13ffff000",
+              "end_exclusive": "0x140000000",
+              "bytes": 4096,
+              "no_map": true
+            }
+          },
+          "synthetic_virt_dtb_sha256": "44b99fb35a5541f5e17cfd0b40f8b95ffbf70ad6ad5848578d92f07e29ecce4e",
+          "console_sha256": "5c55dc8b12d0d1b42c5ae5cff2d9139f8c3307472e4240cc983f32e922ea0826",
+          "idle_observation_seconds_reported": 5
+        },
+        "fixed": {
+          "qemu_pid1_passed": true,
+          "of_reservations": {
+            "/reserved-memory/mblock-30-DPM-reserved": {
+              "start": "0xffc70000",
+              "end_exclusive": "0xffe00000",
+              "bytes": 1638400,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-29-mediatek,reserve-memory-adsp": {
+              "start": "0x74000000",
+              "end_exclusive": "0x74e30000",
+              "bytes": 14876672,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-28-ap_md_c_smem": {
+              "start": "0x88000000",
+              "end_exclusive": "0x8c960000",
+              "bytes": 76939264,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-27-ap_md_nc_smem": {
+              "start": "0x8e000000",
+              "end_exclusive": "0x8f800000",
+              "bytes": 25165824,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-26-md_mem_usage": {
+              "start": "0xf81d0000",
+              "end_exclusive": "0xfc000000",
+              "bytes": 65208320,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-25-md_mem_usage": {
+              "start": "0xe2000000",
+              "end_exclusive": "0xe8e50000",
+              "bytes": 115671040,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-24-md_mem_usage": {
+              "start": "0xe1000000",
+              "end_exclusive": "0xe1150000",
+              "bytes": 1376256,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-23-md_mem_usage": {
+              "start": "0xde000000",
+              "end_exclusive": "0xe0350000",
+              "bytes": 37027840,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-22-ccci_tag_mem": {
+              "start": "0xbff70000",
+              "end_exclusive": "0xbff80000",
+              "bytes": 65536,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-21-SCP-reserved": {
+              "start": "0x9fa00000",
+              "end_exclusive": "0x9ff00000",
+              "bytes": 5242880,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-20-SPM-reserved": {
+              "start": "0x75700000",
+              "end_exclusive": "0x75710000",
+              "bytes": 65536,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-19-vpu_binary": {
+              "start": "0xbd740000",
+              "end_exclusive": "0xbfe00000",
+              "bytes": 40632320,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-18-framebuffer": {
+              "start": "0x77110000",
+              "end_exclusive": "0x78f00000",
+              "bytes": 31391744,
+              "no_map": false
+            },
+            "/reserved-memory/mblock-17-minirdump": {
+              "start": "0x4d0f0000",
+              "end_exclusive": "0x4d100000",
+              "bytes": 65536,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-16-pstore": {
+              "start": "0x4d010000",
+              "end_exclusive": "0x4d0f0000",
+              "bytes": 917504,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-15-aee_debug_kinfo": {
+              "start": "0x4d000000",
+              "end_exclusive": "0x4d010000",
+              "bytes": 65536,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-14-PICACHU": {
+              "start": "0xffe00000",
+              "end_exclusive": "0xffe80000",
+              "bytes": 524288,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-13-MCUPM-reserved": {
+              "start": "0x7e900000",
+              "end_exclusive": "0x7ea00000",
+              "bytes": 1048576,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-12-tee-reserved": {
+              "start": "0x78f00000",
+              "end_exclusive": "0x7e400000",
+              "bytes": 89128960,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-11-SSPM-reserved": {
+              "start": "0x7feb0000",
+              "end_exclusive": "0x7ffb0000",
+              "bytes": 1048576,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-10-tee-secmem": {
+              "start": "0x7e400000",
+              "end_exclusive": "0x7e800000",
+              "bytes": 4194304,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-9-atf-log-reserved": {
+              "start": "0xbfe00000",
+              "end_exclusive": "0xbfe40000",
+              "bytes": 262144,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-8-atf-ramdump-reserved": {
+              "start": "0xbff80000",
+              "end_exclusive": "0xc0000000",
+              "bytes": 524288,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-7-atf-reserved": {
+              "start": "0x4ce00000",
+              "end_exclusive": "0x4d000000",
+              "bytes": 2097152,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-6-log_store": {
+              "start": "0x7ffbf000",
+              "end_exclusive": "0x7ffff000",
+              "bytes": 262144,
+              "no_map": false
+            },
+            "/reserved-memory/mblock-5-gz-log": {
+              "start": "0x7e800000",
+              "end_exclusive": "0x7e841000",
+              "bytes": 266240,
+              "no_map": false
+            },
+            "/reserved-memory/mblock-4-gz": {
+              "start": "0x7ea00000",
+              "end_exclusive": "0x7fe00000",
+              "bytes": 20971520,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-3-emi_mbist_buf": {
+              "start": "0x7ffff000",
+              "end_exclusive": "0x80000000",
+              "bytes": 4096,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-2-dramc-rk1": {
+              "start": "0x23ffff000",
+              "end_exclusive": "0x240000000",
+              "bytes": 4096,
+              "no_map": true
+            },
+            "/reserved-memory/mblock-1-dramc-rk0": {
+              "start": "0x13ffff000",
+              "end_exclusive": "0x140000000",
+              "bytes": 4096,
+              "no_map": true
+            },
+            "/reserved-memory/zone-movable-cma-memory": {
+              "start": "0x20a000000",
+              "end_exclusive": "0x23f000000",
+              "bytes": 889192448,
+              "no_map": false
+            },
+            "/reserved-memory/reserve-memory-dram_r1_dummy_read": {
+              "start": "0x23fffd000",
+              "end_exclusive": "0x23fffe000",
+              "bytes": 4096,
+              "no_map": false
+            },
+            "/reserved-memory/reserve-memory-dram_r0_dummy_read": {
+              "start": "0x73fff000",
+              "end_exclusive": "0x74000000",
+              "bytes": 4096,
+              "no_map": false
+            },
+            "/reserved-memory/reserve-memory-ssmr": {
+              "start": "0x23fffe000",
+              "end_exclusive": "0x23ffff000",
+              "bytes": 4096,
+              "no_map": true
+            },
+            "/reserved-memory/ion-carveout-heap": {
+              "start": "0xbff64000",
+              "end_exclusive": "0xbff70000",
+              "bytes": 49152,
+              "no_map": true
+            },
+            "/reserved-memory/consys-reserve-memory": {
+              "start": "0xbd100000",
+              "end_exclusive": "0xbd550000",
+              "bytes": 4521984,
+              "no_map": true
+            },
+            "/reserved-memory/wifi-reserve-memory": {
+              "start": "0xbc000000",
+              "end_exclusive": "0xbcf20000",
+              "bytes": 15859712,
+              "no_map": true
+            },
+            "/reserved-memory/gps-reserve-memory": {
+              "start": "0xbd600000",
+              "end_exclusive": "0xbd700000",
+              "bytes": 1048576,
+              "no_map": true
+            },
+            "/reserved-memory/reserve-memory-sspm_share": {
+              "start": "0x9f0f0000",
+              "end_exclusive": "0x9fa00000",
+              "bytes": 9502720,
+              "no_map": true
+            },
+            "/reserved-memory/reserve-memory-adsp_share": {
+              "start": "0x76750000",
+              "end_exclusive": "0x77110000",
+              "bytes": 10223616,
+              "no_map": true
+            },
+            "/reserved-memory/reserve-memory-scp_share": {
+              "start": "0x8d000000",
+              "end_exclusive": "0x8d300000",
+              "bytes": 3145728,
+              "no_map": true
+            },
+            "/reserved-memory/reserve-memory-mcupm_share": {
+              "start": "0x9eef0000",
+              "end_exclusive": "0x9f0f0000",
+              "bytes": 2097152,
+              "no_map": true
+            }
+          },
+          "synthetic_virt_dtb_sha256": "8d3c66a7761819d800aed395c917c928a10d52cc8b7d62caa997adaaa7c310a2",
+          "console_sha256": "7adb9381511276bf44af705df6b627682b162636fd95e57cecf93246462895ce",
+          "idle_observation_seconds_reported": 5
+        }
+      }
+    },
+    "image_placement": {
+      "sha256": "b451d5aad01f18bf93b245c4c1c138a373f529b1df6ec3bafec3046e7ee676df",
+      "text_offset": "0x0",
+      "effective_size": 4390912,
+      "flags": "0xa",
+      "oem_header_kernel_addr": "0x40080000",
+      "oem_header_addr_satisfies_ack_alignment_if_used_verbatim": false,
+      "ack_aligned_model_image": {
+        "start": "0x40000000",
+        "end_exclusive": "0x40430000",
+        "bytes": 4390912
+      },
+      "lk_actual_placement_for_ack_observed": false
+    }
+  },
+  "kernel": {
+    "source_commit": "846dd6f9b6c61b6aa95e141455ce8f0ea44b29ef",
+    "release": "6.18.33-rmx2121-minimal-core",
+    "image": {
+      "bytes": 3975176,
+      "sha256": "b451d5aad01f18bf93b245c4c1c138a373f529b1df6ec3bafec3046e7ee676df"
+    },
+    "image_gz": {
+      "bytes": 1298682,
+      "sha256": "3792b21ee3db3b67f26623fba716ff81dc578ffb9030f2a67058f5e006e8538f"
+    },
+    "config_sha256": "b4f509a302c262434381da0550bf46b5380fe3bbb0c1f3f3e712da45b3843c0a",
+    "config_differences_from_20261031": [
+      "CONFIG_RUSTC_LLVM_VERSION",
+      "CONFIG_RUSTC_VERSION"
+    ],
+    "rust_enabled": false,
+    "source_diff_sha256": "b6715e9069660a5850f9a3379d5621483aa2ee36a8bb6fac0d4112331ae616fc"
+  },
+  "oem_probe": {
+    "release": "4.14.186",
+    "kernel_artifacts_sha256": {
+      "Image": "447b86f0d7aa9b8a42a6176e3d4c741b071468213b0350fb9094945bdd36e762",
+      "Image.gz": "4192884f1502f8bee460f663d5bf5365221bd1e3fedb6f918b7ceed1732d95ba",
+      "System.map": "3fa2c1ba9608428a868949032dd26152631121d88de0db1d5bb1a8b21622eb15"
+    },
+    "same_resolved_config_as_tested_run5": true,
+    "old_diagnostic_pack_verified_locally": true,
+    "oem_base_dt_table_identical_to_run5": true,
+    "tested_run5_ramdisk_unchanged": true,
+    "probe_started_on_phone": false
+  },
+  "verified_artifact_digests": {
+    "dtbo_verification": "70d357a138f9f433abbf3fbbe0b6254db25dbba8ca221bc9a7772163fa4011bb",
+    "memory_model": "e4fd44b76afce44c3ebe17ef359b362d4a41befead73079066403352411778d4",
+    "qemu_memory_summary": "fa935bf8ba68762d7e33ba56cc575c7d50fb2c93b3970149a2b2283b2b927060"
+  },
+  "remaining": [
+    "Measure actual FDT physical location and early memory map on the 4.14 probe. Four individual dynamic bases lack a device observation.",
+    "Confirm how LK places the ACK Image. The original 0x40080000 header address violates zero-offset alignment if used literally.",
+    "Firmware shared-memory access, watchdog and cross-kernel persistent logging require device evidence. Both QEMU guests used synthetic virt trees."
+  ],
+  "phone_flash_or_reboot_performed": false
+}

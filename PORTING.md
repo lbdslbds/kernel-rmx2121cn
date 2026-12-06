@@ -13,6 +13,7 @@
 - 2026-10-31，run5 的 4.14 内核也已完成最小诊断启动，且唯一 pstore 标记经 bootloader→recovery 被取回；原系统已恢复，见 [本轮实机报告](DEVICE_TEST_20261031.md)。该证据不覆盖 6.18、模块装载或冷启动日志留存。
 - 当前正常/recovery 启动均选择旧 DTBO index 5；它需要的 58 个外部符号在最小 ACK 草案中全部缺失，主机 overlay 应用失败。该草案不能直接放入现有启动路径。保留 OEM base＋原 overlay 再逐步迁移仍是可调查的另一条路线；不能仅在 base 写 `status=disabled`，因为 overlay 会重写部分状态。见 [DTBO 证据](reports/bootloader-dt-20261031.json)。
 - [动态保留内存核验](reports/reserved-memory-contract-20261031.json) 确认三次 4.14 启动中的 8 个动态区起址一致，另外 4 个起址仍未分别观察到。旧 ZMC 回调将 848 MiB 请求缩为 576 MiB CMA，并释放前部 272 MiB；最小 ACK 缺少该回调。两版 OF 分配顺序、no-map 处理也不同，不能把同一 FDT 当成内存布局等价的证据。下一步离线模型须先复现旧内核已知结果，未掌握的前置 memblock 状态应保留为未知；模型也不能替代固件 DMA 与看门狗核验。
+- DTBO 先走保留 OEM base＋原 DTBO 的路线。公开的 Actions 检查外部引用与覆盖顺序，并在 6.18 中比较动态和固定保留区。一次 4.14 探针启动可补齐缺失地址和分配前后状态。具体范围和步骤见 [启动链与内存](bringup/mt6885/BOOT_CONTRACT.md)。
 
 - 2026-10-28 已完成原内核与源码重编 4.14 的最小诊断启动、root ADB 采集及原 boot 恢复；见 [实机报告](DEVICE_TEST_20261028.md)。完整 Android/vendor 功能未验证，6.18 尚未进行设备启动测试。
 - 项目 20601；平台 MT6885，Android 工程 k6889v1_64。

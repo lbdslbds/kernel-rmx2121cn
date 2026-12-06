@@ -18,6 +18,9 @@ RESERVED = "/reserved-memory"
 LOG_ENTRY = re.compile(
     r"OF: reserved mem: (0x[0-9a-f]+)\.\.(0x[0-9a-f]+) \((\d+) KiB\) "
     r"(nomap|map) (non-reusable|reusable) (\S+)\s*$")
+OF_FAILURE = re.compile(
+    r"failed to (?:allocate|reserve) memory|OVERLAP DETECTED|compatible matching fail|"
+    r"unsupported node format|not enough space for all defined regions", re.IGNORECASE)
 
 
 def load(path):
@@ -51,6 +54,8 @@ def intervals(raw):
 def read_console(path):
     found = {}
     for line in path.read_text(errors="replace").splitlines():
+        if "OF: reserved mem:" in line and OF_FAILURE.search(line):
+            raise ValueError("kernel reported an OF reservation failure: " + line.strip())
         match = LOG_ENTRY.search(line)
         if not match:
             continue

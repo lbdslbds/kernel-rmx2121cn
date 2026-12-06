@@ -4,6 +4,8 @@
 
 ## 已完成的验证
 
+2026-12-06，旧 DTBO 第 5 项的 58 个符号、177 处引用已在 GitHub Actions 校验，并在本地用原厂输入复核了完整合并。ACK 6.18 的动态与固定内存布局各保留 42 个无重叠区域，均在 QEMU 启动诊断 PID 1。4.14 内存探针已在云端编译，供下次真机核验其余 4 个起址。见 [本轮报告](reports/boot-contract-20261206.json) 和 [接入说明](bringup/mt6885/BOOT_CONTRACT.md)。
+
 2026-10-31，包含八模块配套签名密钥的 run5 **4.14.186 内核再次通过真机最小诊断启动**。唯一内核日志标记经 bootloader 返回原 recovery 后成功取回；原 boot 已恢复，Android 17 正常开机。模块仍未加载，6.18 仍未在手机启动，详见 [本次实机报告](DEVICE_TEST_20261031.md)。另已确认旧 DTBO 需要的 58 个外部符号在最小 ACK 草案中缺失，这是下一步必须解决的 [启动接入阻断](reports/bootloader-dt-20261031.json)。
 
 同日新增的 **6.18.33 最小执行内核已编译并在 QEMU 启动至诊断 PID 1**：[成功运行](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/41166304335)。`Image` 为 3,975,176 字节，保留 CPU 修复和日志功能，关闭块存储、网络、USB、模块及厂商驱动；固定 ACK 上的两处条件编译修复有完整补丁与摘要核验。这是独立实验配置，不是 Android 可用内核或手机镜像，详见 [产物核验](reports/minimal-ack-20261031.json) 和 [构建说明](bringup/minimal-core/README.md)。
