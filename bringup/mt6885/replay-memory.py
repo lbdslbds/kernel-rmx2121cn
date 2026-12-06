@@ -157,7 +157,7 @@ def allocate(ram, item, excluded, recorded=()):
         from_start = any(s.start <= window.start <= s.end for s in recorded)
         from_end = any(s.start <= window.end <= s.end for s in recorded)
         bottom_up = from_start and not from_end
-        free = list(available(ram, window, excluded))
+        free = [span for memory in ram for span in available(memory, window, excluded)]
         for span in free if bottom_up else reversed(free):
             found = slot(span, item.size, item.alignment, bottom_up)
             if found:
@@ -220,6 +220,8 @@ def validate_capture(path):
             require(int(match[2]) == len(table), "snapshot indices are incomplete")
             base, size = int(match[3], 16), int(match[4], 16)
             span = Span(base, base + size)
+            if table:
+                require(recorded_range(table[-1]).end <= span.start, "snapshot ranges overlap or are out of order")
             table.append({**span.as_json(), "flags": match[5], "nid": int(match[6])})
         elif match := re.fullmatch(r"end (before|after)", record):
             require(active is not None and active["phase"] == match[1]
@@ -239,6 +241,51 @@ def validate_capture(path):
     require(any(recorded_range(row).contains(fdt) for row in snapshots["before"]["R"]),
             "recorded FDT extent is not in the pre-allocation reserved table")
     return fdt, snapshots, dynamic
+
+
+def collect_probe(path, ram, old, target_bases, predicted, expected_cma):
+    fdt, snapshots, actual = validate_capture(path)
+    require(list(actual) == [item.path for item in old], "probe allocation sequence differs from OEM")
+    for item in old:
+        selected = actual[item.path]
+        require(selected.size == item.size and selected.start % item.alignment == 0
+                and any(window.contains(selected) for window in item.windows)
+                and ram.contains(selected), f"invalid probe range for {item.path}")
+    before, after = snapshots["before"], snapshots["after"]
+    evidence = {"fdt": fdt.as_json(), "snapshots": snapshots,
+                "allocated": {key: span.as_json() for key, span in actual.items()},
+                "changed_from_previous_measured_bases": [key for key in target_bases
+                                                        if actual[key].start != target_bases[key]],
+                "changed_from_header_assumption_model": [key for key in actual
+                                                       if actual[key] != predicted[key]["selected"]]}
+    # The 4.14 model implemented here covers the observed non-NUMA, neutral
+    # top-down scenario. Preserve the measurement if it falls outside it.
+    if before["bottom_up"] or any(as_number(row["flags"]) not in (0, 4) for row in before["M"]):
+        evidence["replayed_from_measured_memblock"] = False
+        evidence["reason"] = "observed memblock flags or direction outside the model"
+        return evidence
+    memory = [recorded_range(row) for row in before["M"] if not as_number(row["flags"]) & 4]
+    reserved = [recorded_range(row) for row in before["R"]]
+    final_memory = [recorded_range(row) for row in after["M"] if not as_number(row["flags"]) & 4]
+    final_reserved = [recorded_range(row) for row in after["R"]]
+    zmc = actual[ZMC]
+    split = Span(zmc.end - expected_cma.size, zmc.end)
+    prefix = Span(zmc.start, split.start)
+    evidence["zmc_cma_suffix_present_in_final_reserved_table"] = any(
+        row.contains(split) for row in final_reserved)
+    evidence["zmc_released_prefix_present_and_not_reserved"] = (
+        any(row.contains(prefix) for row in final_memory)
+        and not any(row.overlap(prefix) for row in final_reserved))
+    try:
+        measured = replay(memory, [], old, reserved, "oem", expected_cma.size)
+    except ValueError as error:
+        evidence["replayed_from_measured_memblock"] = False
+        evidence["reason"] = str(error)
+        return evidence
+    evidence["replayed_from_measured_memblock"] = True
+    evidence["changed_from_measured_memblock_model"] = [key for key in actual
+                                                       if actual[key] != measured[key]["selected"]]
+    return evidence
 
 
 def main():
@@ -274,8 +321,8 @@ def main():
         image, initrd = range_pair(scenario["image"]), range_pair(scenario["initrd"])
         fdt_start = as_number(scenario["boot_header_dtb_address"])
         stated_fdt = Span(fdt_start, fdt_start + scenario["fdt_size_bytes"])
-        given = replay(ram, fixed, old, [image, initrd, stated_fdt], "oem", expected_zmc.size)
-        control = replay(ram, fixed, old, [image, initrd], "oem", expected_zmc.size)
+        given = replay([ram], fixed, old, [image, initrd, stated_fdt], "oem", expected_zmc.size)
+        control = replay([ram], fixed, old, [image, initrd], "oem", expected_zmc.size)
         require(given == control, f"boot header FDT address affected modeled result: {name}")
         require(all(given[key]["selected"].start == base for key, base in target_bases.items())
                 and given[ZMC]["retained"] == expected_zmc, f"old observation mismatch: {name}")
@@ -289,20 +336,9 @@ def main():
                            "allocations": printable(given)}
         old_layouts[name] = given
 
-    probe = None
-    if args.probe_log:
-        live_fdt, snapshots, live = validate_capture(args.probe_log)
-        require(list(live) == [item.path for item in old], "probe allocation sequence differs from OEM")
-        require(all(live[key].start == base for key, base in target_bases.items()),
-                "probe does not match the eight historical device observations")
-        for item in old:
-            require(live[item.path].size == item.size and live[item.path].start % item.alignment == 0
-                    and any(window.contains(live[item.path]) for window in item.windows)
-                    and ram.contains(live[item.path]), f"invalid probe range for {item.path}")
-        probe = {"fdt": live_fdt.as_json(), "snapshots": snapshots,
-                 "allocated": {key: span.as_json() for key, span in live.items()},
-                 "all_12_addresses_match_model": all(live[key] == old_layouts["normal_compiled_run5_414"][key]["selected"]
-                                                     for key in live)}
+    representative = old_layouts["normal_compiled_run5_414"]
+    probe = (collect_probe(args.probe_log, ram, old, target_bases, representative, expected_zmc)
+             if args.probe_log else None)
 
     # Close the placement assumption explicitly: stock Image uses +0x80000,
     # but the ACK binary is checked from its own ARM64 header.
@@ -311,8 +347,7 @@ def main():
     header_compatible = nominal_oem_address >= offset and (nominal_oem_address - offset) % (2 << 20) == 0
     ack_start = ram.start + offset
     ack_image = Span(ack_start, ack_start + size)
-    ack_simulation = replay(ram, fixed, dynamic, [ack_image], "ack")
-    representative = old_layouts["normal_compiled_run5_414"]
+    ack_simulation = replay([ram], fixed, dynamic, [ack_image], "ack")
     for layout in old_layouts.values():
         require(layout == representative, "OEM layout varies across modeled inputs")
 

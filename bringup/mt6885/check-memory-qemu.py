@@ -54,10 +54,10 @@ def read_console(path):
         match = LOG_ENTRY.search(line)
         if not match:
             continue
-        name = RESERVED + "/" + match[5]
+        name = RESERVED + "/" + match[6]
         start, end = int(match[1], 16), int(match[2], 16) + 1
-        require(name not in found and start < end and int(match[3]) == (end-start)//1024,
-                "duplicate or malformed OF reservation log")
+        require(name not in found and start < end and int(match[3]) == (end - start) // 1024,
+                f"duplicate or malformed OF reservation log: {name}")
         found[name] = {"start": start, "end": end, "no_map": match[4] == "nomap"}
     return found
 
