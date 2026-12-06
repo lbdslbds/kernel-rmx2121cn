@@ -4,6 +4,11 @@ set -euo pipefail
   printf '%s\n' 'BUILD_EXTERNAL_MODULES must be 0 or 1' >&2
   exit 2
 }
+[[ ${BUILD_RESERVED_MEMORY_PROBE:-0} == 0 || ${BUILD_RESERVED_MEMORY_PROBE:-0} == 1 ]] || exit 2
+if [[ ${BUILD_RESERVED_MEMORY_PROBE:-0} == 1 && ${BUILD_EXTERNAL_MODULES:-0} == 1 ]]; then
+  printf '%s\n' 'Build the logging kernel and the vendor module baseline in separate jobs.' >&2
+  exit 2
+fi
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 WORK="$ROOT/work/kernel414"
 ART="$ROOT/artifacts/kernel414"
@@ -59,6 +64,14 @@ for source_patch in "$ROOT"/patches/*.patch; do
   patch -d "$SRC" -p1 --fuzz=0 < "$source_patch"
   cp "$source_patch" "$ART/patches/"
 done
+if [[ ${BUILD_RESERVED_MEMORY_PROBE:-0} == 1 ]]; then
+  probe="$ROOT/patches/reserved-memory-probe"
+  (cd "$SRC" && sha256sum -c "$probe/before.sha256")
+  patch -d "$SRC" -p1 --fuzz=0 --batch --forward --dry-run < "$probe/0001-record-early-memory.patch"
+  patch -d "$SRC" -p1 --fuzz=0 --batch --forward < "$probe/0001-record-early-memory.patch"
+  (cd "$SRC" && sha256sum -c "$probe/after.sha256")
+  cp "$probe/"{0001-record-early-memory.patch,before.sha256,after.sha256} "$ART/patches/"
+fi
 export PATH="$WORK/clang/bin:$WORK/gcc_arm64/bin:$WORK/gcc_arm/bin:$PATH"
 export LD_LIBRARY_PATH="$WORK/clang/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 clang --version | tee "$ART/clang-version.txt"
@@ -76,6 +89,26 @@ args=(O="$OUT" ARCH=arm64 CC=clang LD=ld.lld NM=llvm-nm OBJCOPY=llvm-objcopy
   CROSS_COMPILE=aarch64-linux-androidkernel- CLANG_TRIPLE=aarch64-linux-gnu-)
 make -C "$SRC" "${args[@]}" olddefconfig
 python3 "$ROOT/scripts/validate-config.py" "$OUT/.config"
+if [[ ${BUILD_RESERVED_MEMORY_PROBE:-0} == 1 ]]; then
+  make -C "$SRC" "${args[@]}" -j"${JOBS:-4}" Image.gz
+  make -s -C "$SRC" "${args[@]}" kernelrelease > "$ART/kernelrelease.txt"
+  grep -q '^4\.14\.186' "$ART/kernelrelease.txt"
+  (cd "$SRC" && sha256sum -c "$probe/after.sha256")
+  python3 - "$OUT/arch/arm64/boot/Image" <<'PY'
+from pathlib import Path
+import sys
+
+image = Path(sys.argv[1]).read_bytes()
+for marker in (b"RMX414_OF fdt", b"RMX414_OF begin", b"RMX414_OF range",
+               b"RMX414_OF dynamic", b"RMX414_OF end"):
+    if marker not in image:
+        raise SystemExit("Missing linked memory probe marker: " + repr(marker))
+PY
+  cp "$OUT/arch/arm64/boot/"{Image,Image.gz} "$OUT/System.map" "$ART/"
+  (cd "$ART" && sha256sum Image Image.gz System.map > SHA256SUMS)
+  printf '%s\n' 'COMPILED 4.14 MEMORY PROBE. Image/Image.gz contain diagnostic logging. No boot.img or hardware measurement is produced.' > "$ART/STATUS.txt"
+  exit 0
+fi
 # Compile the previously failing subsystem first for quicker diagnostics.
 make -C "$SRC" "${args[@]}" -j"${JOBS:-4}" drivers/power/
 make -C "$SRC" "${args[@]}" -j"${JOBS:-4}" Image.gz-dtb modules

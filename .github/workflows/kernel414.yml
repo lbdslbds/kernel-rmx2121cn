@@ -7,6 +7,10 @@ on:
         description: Build and sign the eight available vendor modules with this kernel
         type: boolean
         default: false
+      reserved_memory_probe:
+        description: Build a separate 4.14 diagnostic that logs early reserved memory
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,6 +29,7 @@ jobs:
     env:
       JOBS: '4'
       BUILD_EXTERNAL_MODULES: ${{ inputs.external_modules && '1' || '0' }}
+      BUILD_RESERVED_MEMORY_PROBE: ${{ inputs.reserved_memory_probe && '1' || '0' }}
     steps:
       - name: Check out build inputs
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -42,7 +47,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: RMX2121CN-kernel414-${{ github.run_number }}
+          name: RMX2121CN-kernel414-${{ inputs.reserved_memory_probe && 'memprobe-' || '' }}${{ github.run_number }}
           path: artifacts/kernel414/
           if-no-files-found: error
           retention-days: 14

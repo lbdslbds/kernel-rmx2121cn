@@ -1,0 +1,87 @@
+Subject: [PATCH] rmx2121: record the 4.14 device tree pointer and early memory state
+
+Base: f0c2afc4d8aa699bacae223bf7506d6912e08da6
+
+diff --git a/arch/arm64/mm/mmu.c b/arch/arm64/mm/mmu.c
+--- a/arch/arm64/mm/mmu.c
++++ b/arch/arm64/mm/mmu.c
+@@ -894,6 +894,8 @@
+ 		return NULL;
+ 
+ 	memblock_reserve(dt_phys, size);
++	pr_info("RMX414_OF fdt 0x%llx %u\n", (unsigned long long)dt_phys,
++		(unsigned int)size);
+ 	return dt_virt;
+ }
+ 
+diff --git a/drivers/of/of_reserved_mem.c b/drivers/of/of_reserved_mem.c
+--- a/drivers/of/of_reserved_mem.c
++++ b/drivers/of/of_reserved_mem.c
+@@ -265,6 +265,33 @@
+ 	}
+ }
+ 
++#if defined(CONFIG_HAVE_MEMBLOCK)
++static void __init rmx_memprobe_type(char kind, const struct memblock_type *type)
++{
++	unsigned long i;
++
++	for (i = 0; i < type->cnt; i++) {
++		const struct memblock_region *region = &type->regions[i];
++
++		pr_info("RMX414_OF range %c %lu 0x%llx 0x%llx 0x%lx %d\n",
++			kind, i, (unsigned long long)region->base,
++			(unsigned long long)region->size, region->flags,
++			memblock_get_region_node(region));
++	}
++}
++
++static void __init rmx_memprobe_snapshot(const char *phase)
++{
++	pr_info("RMX414_OF begin %s %lu %lu %u 0x%llx\n", phase,
++		memblock.memory.cnt, memblock.reserved.cnt,
++		(unsigned int)memblock_bottom_up(),
++		(unsigned long long)memblock.current_limit);
++	rmx_memprobe_type('M', &memblock.memory);
++	rmx_memprobe_type('R', &memblock.reserved);
++	pr_info("RMX414_OF end %s\n", phase);
++}
++#endif
++
+ /**
+  * fdt_init_reserved_mem - allocate and init all saved reserved memory regions
+  */
+@@ -272,6 +299,9 @@
+ {
+ 	int i;
+ 
++#if defined(CONFIG_HAVE_MEMBLOCK)
++	rmx_memprobe_snapshot("before");
++#endif
+ 	/* check for overlapping reserved regions */
+ 	__rmem_check_for_overlap();
+ 
+@@ -288,15 +318,22 @@
+ 		if (prop)
+ 			rmem->phandle = of_read_number(prop, len/4);
+ 
+-		if (rmem->size == 0)
++		if (rmem->size == 0) {
+ 			err = __reserved_mem_alloc_size(node, rmem->name,
+ 						 &rmem->base, &rmem->size);
++			pr_info("RMX414_OF dynamic %s %d 0x%llx 0x%llx\n",
++				rmem->name, err, (unsigned long long)rmem->base,
++				(unsigned long long)rmem->size);
++		}
+ 		if (err == 0)
+ 			__reserved_mem_init_node(rmem);
+ #ifdef OPLUS_FEATURE_LOWMEM_DBG
+ 		reserved_mem_size += rmem->size;
+ #endif /* OPLUS_FEATURE_LOWMEM_DBG */
+ 	}
++#if defined(CONFIG_HAVE_MEMBLOCK)
++	rmx_memprobe_snapshot("after");
++#endif
+ }
+ 
+ static inline struct reserved_mem *__find_rmem(struct device_node *node)
