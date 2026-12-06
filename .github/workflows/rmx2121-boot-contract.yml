@@ -1,0 +1,82 @@
+name: RMX2121 DTBO and reserved memory - host and QEMU
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rmx2121-boot-contract-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dtbo:
+    name: OEM DTBO index 5 reference contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install libfdt tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y device-tree-compiler
+      - name: Check the projected symbols, fixups and overlay precedence
+        run: python3 bringup/mt6885/check-dtbo.py --out artifacts/boot-contract/dtbo/verification.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rmx2121-dtbo-contract-${{ github.run_id }}
+          path: artifacts/boot-contract/dtbo/
+          if-no-files-found: error
+          retention-days: 14
+
+  memory:
+    name: OEM memory replay and ACK 6.18 allocator on QEMU
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      TZ: UTC
+      LC_ALL: C.UTF-8
+      GIT_TERMINAL_PROMPT: "0"
+      JOBS: "4"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install build and QEMU tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            bc bison build-essential ca-certificates clang device-tree-compiler flex git gzip \
+            libelf-dev libssl-dev lld llvm python3 qemu-system-arm
+      - name: Build the pinned minimal ARM64 ACK
+        run: bash scripts/build-minimal-ack.sh
+      - name: Replay the 4.14 layout and inspect the ARM64 Image placement
+        run: |
+          python3 bringup/mt6885/replay-memory.py \
+            --image artifacts/minimal-ack/kernel/Image \
+            --out artifacts/boot-contract/memory/model.json
+      - name: Build the diagnostic initramfs
+        run: |
+          python3 bringup/minimal-initramfs/build.py \
+            --out artifacts/minimal-ack/initramfs --clang clang --lld ld.lld
+      - name: Exercise dynamic and fixed reservations with the 6.18 allocator
+        run: |
+          python3 bringup/mt6885/check-memory-qemu.py \
+            --kernel artifacts/minimal-ack/kernel/Image \
+            --manifest artifacts/minimal-ack/kernel/build-manifest.json \
+            --initrd artifacts/minimal-ack/initramfs/initramfs.cpio.gz \
+            --model artifacts/boot-contract/memory/model.json \
+            --out artifacts/boot-contract/memory/qemu
+      - name: Upload QEMU and memory results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rmx2121-memory-QEMU-only-${{ github.run_id }}
+          path: |
+            artifacts/boot-contract/memory/
+            artifacts/minimal-ack/
+          if-no-files-found: warn
+          retention-days: 14

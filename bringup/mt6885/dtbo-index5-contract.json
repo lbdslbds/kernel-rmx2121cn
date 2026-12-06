@@ -1,0 +1,1934 @@
+{
+  "schema_version": 1,
+  "source": "Whitelist projection of OEM base plus selected overlay 5, limited to external phandle fixups, fragment selectors and changed status enum values. Projected tree is synthetic.",
+  "source_sha256": {
+    "base.dtb": "103e1c3ae438b3de042c48d18c55408f411cbdba5861557bd9a8c9bd66f8d85a",
+    "overlay-5.dtbo": "0f7472ae52de8684d9759c524df7f590f41407fe6de3864ccae327fa6225136d"
+  },
+  "external_fixups": {
+    "audio_extend": {
+      "target": "/audio_extend",
+      "phandle": 442,
+      "references": [
+        [
+          "/fragment@0",
+          "target",
+          0
+        ]
+      ]
+    },
+    "i2c6": {
+      "target": "/i2c6@11F01000",
+      "phandle": 417,
+      "references": [
+        [
+          "/fragment@1",
+          "target",
+          0
+        ],
+        [
+          "/fragment@20",
+          "target",
+          0
+        ],
+        [
+          "/fragment@69",
+          "target",
+          0
+        ]
+      ]
+    },
+    "pio": {
+      "target": "/pinctrl",
+      "phandle": 2,
+      "references": [
+        [
+          "/fragment@1/__overlay__/tfa98xx@34",
+          "reset-gpio",
+          0
+        ],
+        [
+          "/fragment@1/__overlay__/tfa98xx@35",
+          "reset-gpio",
+          0
+        ],
+        [
+          "/fragment@3",
+          "target",
+          0
+        ],
+        [
+          "/fragment@15/__overlay__/kpd_volume_down",
+          "interrupt-parent",
+          0
+        ],
+        [
+          "/fragment@16/__overlay__",
+          "keypad,volume-up",
+          0
+        ],
+        [
+          "/fragment@16/__overlay__",
+          "keypad,volume-down",
+          0
+        ],
+        [
+          "/fragment@17",
+          "target",
+          0
+        ],
+        [
+          "/fragment@18/__overlay__/synaptics20131@4B",
+          "interrupt-parent",
+          0
+        ],
+        [
+          "/fragment@18/__overlay__/synaptics20131@4B",
+          "irq-gpio",
+          0
+        ],
+        [
+          "/fragment@18/__overlay__/synaptics20131@4B",
+          "reset-gpio",
+          0
+        ],
+        [
+          "/fragment@18/__overlay__/s6sy792_20131@48",
+          "interrupt-parent",
+          0
+        ],
+        [
+          "/fragment@18/__overlay__/s6sy792_20131@48",
+          "irq-gpio",
+          0
+        ],
+        [
+          "/fragment@18/__overlay__/s6sy792_20131@48",
+          "reset-gpio",
+          0
+        ],
+        [
+          "/fragment@19",
+          "target",
+          0
+        ],
+        [
+          "/fragment@20/__overlay__/fsa4480@42",
+          "fsa4480,hs-det-gpio",
+          0
+        ],
+        [
+          "/fragment@21",
+          "target",
+          0
+        ],
+        [
+          "/fragment@22",
+          "target",
+          0
+        ],
+        [
+          "/fragment@28",
+          "target",
+          0
+        ],
+        [
+          "/fragment@29/__overlay__",
+          "oplus,fp_gpio_0",
+          0
+        ],
+        [
+          "/fragment@30",
+          "target",
+          0
+        ],
+        [
+          "/fragment@31/__overlay__",
+          "goodix,gpio_irq",
+          0
+        ],
+        [
+          "/fragment@31/__overlay__",
+          "goodix,gpio_reset",
+          0
+        ],
+        [
+          "/fragment@31/__overlay__",
+          "goodix,gpio_cs",
+          0
+        ],
+        [
+          "/fragment@33",
+          "target",
+          0
+        ],
+        [
+          "/fragment@34/__overlay__",
+          "qcom,chargerid_switch-gpio",
+          0
+        ],
+        [
+          "/fragment@34/__overlay__",
+          "qcom,ship-gpio",
+          0
+        ],
+        [
+          "/fragment@34/__overlay__",
+          "qcom,dischg-gpio",
+          0
+        ],
+        [
+          "/fragment@34/__overlay__",
+          "qcom,ccdetect-gpio",
+          0
+        ],
+        [
+          "/fragment@34/__overlay__",
+          "qcom,chgvin",
+          0
+        ],
+        [
+          "/fragment@34/__overlay__",
+          "qcom,pmic_chgfunc",
+          0
+        ],
+        [
+          "/fragment@35/__overlay__/aw8697_haptic@5A",
+          "reset-gpio",
+          0
+        ],
+        [
+          "/fragment@35/__overlay__/aw8697_haptic@5A",
+          "irq-gpio",
+          0
+        ],
+        [
+          "/fragment@37",
+          "target",
+          0
+        ],
+        [
+          "/fragment@40",
+          "target",
+          0
+        ],
+        [
+          "/fragment@41/__overlay__/mp2650-charger@5c",
+          "qcom,mps_otg_en-gpio",
+          0
+        ],
+        [
+          "/fragment@41/__overlay__/rk826_fastcg@0a",
+          "qcom,charging_switch1-gpio",
+          0
+        ],
+        [
+          "/fragment@41/__overlay__/rk826_fastcg@0a",
+          "qcom,charging_switch1_ctr1-gpio",
+          0
+        ],
+        [
+          "/fragment@41/__overlay__/rk826_fastcg@0a",
+          "qcom,charging_reset-gpio",
+          0
+        ],
+        [
+          "/fragment@41/__overlay__/rk826_fastcg@0a",
+          "qcom,charging_clock-gpio",
+          0
+        ],
+        [
+          "/fragment@41/__overlay__/rk826_fastcg@0a",
+          "qcom,charging_data-gpio",
+          0
+        ],
+        [
+          "/fragment@41/__overlay__/rk826_fastcg@0a",
+          "qcom,vooc_asic_id-gpio",
+          0
+        ],
+        [
+          "/fragment@43",
+          "target",
+          0
+        ],
+        [
+          "/fragment@44",
+          "target",
+          0
+        ],
+        [
+          "/fragment@45",
+          "target",
+          0
+        ],
+        [
+          "/fragment@46/__overlay__",
+          "mt6360,intr_gpio",
+          0
+        ],
+        [
+          "/fragment@48/__overlay__",
+          "mt6360pd,intr_gpio",
+          0
+        ],
+        [
+          "/fragment@48/__overlay__",
+          "mt6360pd,pcb_gpio",
+          0
+        ],
+        [
+          "/fragment@49/__overlay__/nfc_nxp@28",
+          "nxp,pn544-irq",
+          0
+        ],
+        [
+          "/fragment@49/__overlay__/nfc_nxp@28",
+          "nxp,pn544-ven",
+          0
+        ],
+        [
+          "/fragment@49/__overlay__/nfc_nxp@28",
+          "nxp,pn544-fw-dwnld",
+          0
+        ],
+        [
+          "/fragment@49/__overlay__/nfc_nxp@28",
+          "nxp,pn544-clkreq",
+          0
+        ],
+        [
+          "/fragment@49/__overlay__/nfc_nxp@28",
+          "interrupt-parent",
+          0
+        ],
+        [
+          "/fragment@49/__overlay__/nfc_st21@8",
+          "gpio-irq-std",
+          0
+        ],
+        [
+          "/fragment@49/__overlay__/nfc_st21@8",
+          "gpio-rst-std",
+          0
+        ],
+        [
+          "/fragment@49/__overlay__/nfc_st21@8",
+          "gpio-clkreq-std",
+          0
+        ],
+        [
+          "/fragment@50/__overlay__/st54spi@0",
+          "gpio-power_nreset-std",
+          0
+        ],
+        [
+          "/fragment@51",
+          "target",
+          0
+        ],
+        [
+          "/fragment@52",
+          "target",
+          0
+        ],
+        [
+          "/fragment@54/__overlay__/panel5@0",
+          "pm-enable-gpios",
+          0
+        ],
+        [
+          "/fragment@54/__overlay__/panel5@0",
+          "reset-gpios",
+          0
+        ],
+        [
+          "/fragment@54/__overlay__/panel5@0",
+          "bias-gpios",
+          0
+        ],
+        [
+          "/fragment@73/__overlay__",
+          "GPIO_SIM1_HOT_PLUG",
+          0
+        ],
+        [
+          "/fragment@73/__overlay__",
+          "GPIO_SIM2_SCLK",
+          0
+        ],
+        [
+          "/fragment@73/__overlay__",
+          "GPIO_SIM2_SRST",
+          0
+        ],
+        [
+          "/fragment@73/__overlay__",
+          "GPIO_SIM2_SIO",
+          0
+        ],
+        [
+          "/fragment@73/__overlay__",
+          "GPIO_SIM1_SIO",
+          0
+        ],
+        [
+          "/fragment@73/__overlay__",
+          "GPIO_SIM1_SRST",
+          0
+        ],
+        [
+          "/fragment@73/__overlay__",
+          "GPIO_SIM1_SCLK",
+          0
+        ],
+        [
+          "/fragment@73/__overlay__",
+          "GPIO_FDD_BAND_SUPPORT_DETECT_1ST_PIN",
+          0
+        ],
+        [
+          "/fragment@73/__overlay__",
+          "GPIO_FDD_BAND_SUPPORT_DETECT_2ND_PIN",
+          0
+        ],
+        [
+          "/fragment@73/__overlay__",
+          "GPIO_FDD_BAND_SUPPORT_DETECT_3RD_PIN",
+          0
+        ],
+        [
+          "/fragment@73/__overlay__",
+          "GPIO_FDD_BAND_SUPPORT_DETECT_4TH_PIN",
+          0
+        ],
+        [
+          "/fragment@75/__overlay__",
+          "interrupt-parent",
+          0
+        ],
+        [
+          "/fragment@75/__overlay__",
+          "deb-gpios",
+          0
+        ],
+        [
+          "/fragment@76/__overlay__",
+          "interrupt-parent",
+          0
+        ],
+        [
+          "/fragment@77/__overlay__",
+          "interrupt-parent",
+          0
+        ],
+        [
+          "/fragment@78/__overlay__",
+          "interrupt-parent",
+          0
+        ],
+        [
+          "/fragment@79/__overlay__",
+          "interrupt-parent",
+          0
+        ],
+        [
+          "/fragment@80/__overlay__",
+          "interrupt-parent",
+          0
+        ],
+        [
+          "/fragment@81/__overlay__",
+          "interrupt-parent",
+          0
+        ],
+        [
+          "/fragment@82/__overlay__",
+          "interrupt-parent",
+          0
+        ],
+        [
+          "/fragment@82/__overlay__",
+          "deb-gpios",
+          0
+        ]
+      ]
+    },
+    "sound": {
+      "target": "/sound",
+      "phandle": 443,
+      "references": [
+        [
+          "/fragment@2",
+          "target",
+          0
+        ]
+      ]
+    },
+    "kd_camera_hw1": {
+      "target": "/kd_camera_hw1@1a004000",
+      "phandle": 385,
+      "references": [
+        [
+          "/fragment@4",
+          "target",
+          0
+        ],
+        [
+          "/fragment@86",
+          "target",
+          0
+        ]
+      ]
+    },
+    "mt_pmic_vcamio_ldo_reg": {
+      "target": "/pwrap@10026000/mt6359-pmic/mt6359regulator/ldo_vcamio",
+      "phandle": 270,
+      "references": [
+        [
+          "/fragment@4/__overlay__",
+          "cam0_vcamio-supply",
+          0
+        ],
+        [
+          "/fragment@4/__overlay__",
+          "cam1_vcamio-supply",
+          0
+        ],
+        [
+          "/fragment@4/__overlay__",
+          "cam2_vcamio-supply",
+          0
+        ],
+        [
+          "/fragment@4/__overlay__",
+          "cam3_vcamio-supply",
+          0
+        ],
+        [
+          "/fragment@4/__overlay__",
+          "cam4_vcamio-supply",
+          0
+        ],
+        [
+          "/fragment@84",
+          "target",
+          0
+        ],
+        [
+          "/fragment@86/__overlay__",
+          "vcamio-supply",
+          0
+        ],
+        [
+          "/fragment@86/__overlay__",
+          "vcamio_sub-supply",
+          0
+        ],
+        [
+          "/fragment@86/__overlay__",
+          "vcamio_main2-supply",
+          0
+        ],
+        [
+          "/fragment@86/__overlay__",
+          "vcamio_sub2-supply",
+          0
+        ],
+        [
+          "/fragment@86/__overlay__",
+          "vcamio_main3-supply",
+          0
+        ]
+      ]
+    },
+    "i2c2": {
+      "target": "/i2c2@11D01000",
+      "phandle": 413,
+      "references": [
+        [
+          "/fragment@5",
+          "target",
+          0
+        ],
+        [
+          "/fragment@8",
+          "target",
+          0
+        ],
+        [
+          "/fragment@65",
+          "target",
+          0
+        ]
+      ]
+    },
+    "i2c4": {
+      "target": "/i2c4@11D02000",
+      "phandle": 415,
+      "references": [
+        [
+          "/fragment@6",
+          "target",
+          0
+        ],
+        [
+          "/fragment@7",
+          "target",
+          0
+        ],
+        [
+          "/fragment@67",
+          "target",
+          0
+        ]
+      ]
+    },
+    "mmc_fixed_3v3": {
+      "target": "/fixedregulator@0",
+      "phandle": 332,
+      "references": [
+        [
+          "/fragment@9",
+          "target",
+          0
+        ],
+        [
+          "/fragment@13/__overlay__",
+          "vmmc-supply",
+          0
+        ]
+      ]
+    },
+    "mmc_fixed_1v8_io": {
+      "target": "/fixedregulator@1",
+      "phandle": 333,
+      "references": [
+        [
+          "/fragment@10",
+          "target",
+          0
+        ],
+        [
+          "/fragment@13/__overlay__",
+          "vqmmc-supply",
+          0
+        ]
+      ]
+    },
+    "reserved_memory": {
+      "target": "/reserved-memory",
+      "phandle": 244,
+      "references": [
+        [
+          "/fragment@11",
+          "target",
+          0
+        ]
+      ]
+    },
+    "chosen": {
+      "target": "/chosen",
+      "phandle": 236,
+      "references": [
+        [
+          "/fragment@12",
+          "target",
+          0
+        ]
+      ]
+    },
+    "mmc0": {
+      "target": "/mmc@11230000",
+      "phandle": 331,
+      "references": [
+        [
+          "/fragment@13",
+          "target",
+          0
+        ]
+      ]
+    },
+    "disp_leds": {
+      "target": "/disp_leds",
+      "phandle": 239,
+      "references": [
+        [
+          "/fragment@14",
+          "target",
+          0
+        ]
+      ]
+    },
+    "odm": {
+      "target": "/odm",
+      "phandle": 398,
+      "references": [
+        [
+          "/fragment@15",
+          "target",
+          0
+        ],
+        [
+          "/fragment@38",
+          "target",
+          0
+        ]
+      ]
+    },
+    "keypad": {
+      "target": "/kp@10010000",
+      "phandle": 41,
+      "references": [
+        [
+          "/fragment@16",
+          "target",
+          0
+        ],
+        [
+          "/fragment@88",
+          "target",
+          0
+        ]
+      ]
+    },
+    "i2c0": {
+      "target": "/i2c0@11015000",
+      "phandle": 50,
+      "references": [
+        [
+          "/fragment@18",
+          "target",
+          0
+        ],
+        [
+          "/fragment@63",
+          "target",
+          0
+        ]
+      ]
+    },
+    "mt_pmic_vtp_ldo_reg": {
+      "target": "/mt6360_ldo_dts/ldo2",
+      "phandle": 235,
+      "references": [
+        [
+          "/fragment@18/__overlay__/synaptics20131@4B",
+          "vdd_2v8-supply",
+          0
+        ],
+        [
+          "/fragment@18/__overlay__/s6sy792_20131@48",
+          "vdd_2v8-supply",
+          0
+        ],
+        [
+          "/fragment@85",
+          "target",
+          0
+        ],
+        [
+          "/fragment@87/__overlay__",
+          "vtouch-supply",
+          0
+        ]
+      ]
+    },
+    "mtkfb": {
+      "target": "/mtkfb",
+      "phandle": 349,
+      "references": [
+        [
+          "/fragment@23",
+          "target",
+          0
+        ]
+      ]
+    },
+    "dispsys_config": {
+      "target": "/dispsys_config@14116000",
+      "phandle": 91,
+      "references": [
+        [
+          "/fragment@24",
+          "target",
+          0
+        ]
+      ]
+    },
+    "bat_gm30": {
+      "target": "/battery",
+      "phandle": 428,
+      "references": [
+        [
+          "/fragment@25",
+          "target",
+          0
+        ]
+      ]
+    },
+    "accdet": {
+      "target": "/accdet",
+      "phandle": 427,
+      "references": [
+        [
+          "/fragment@26",
+          "target",
+          0
+        ]
+      ]
+    },
+    "irtx_pwm": {
+      "target": "/irtx_pwm",
+      "phandle": 445,
+      "references": [
+        [
+          "/fragment@27",
+          "target",
+          0
+        ]
+      ]
+    },
+    "oplus_fp_common": {
+      "target": "/oplus_fp_common",
+      "phandle": 391,
+      "references": [
+        [
+          "/fragment@29",
+          "target",
+          0
+        ]
+      ]
+    },
+    "goodix_fp": {
+      "target": "/fingerprint",
+      "phandle": 392,
+      "references": [
+        [
+          "/fragment@31",
+          "target",
+          0
+        ]
+      ]
+    },
+    "spi1": {
+      "target": "/spi1@11010000",
+      "phandle": 401,
+      "references": [
+        [
+          "/fragment@32",
+          "target",
+          0
+        ]
+      ]
+    },
+    "mt_pmic_vmch_ldo_reg": {
+      "target": "/mt6360_ldo_dts/ldo5",
+      "phandle": 75,
+      "references": [
+        [
+          "/fragment@32/__overlay__/fingerprint@0",
+          "avdd-supply",
+          0
+        ]
+      ]
+    },
+    "charger": {
+      "target": "/charger",
+      "phandle": 448,
+      "references": [
+        [
+          "/fragment@34",
+          "target",
+          0
+        ]
+      ]
+    },
+    "auxadc": {
+      "target": "/auxadc@11001000",
+      "phandle": 80,
+      "references": [
+        [
+          "/fragment@34/__overlay__",
+          "io-channels",
+          0
+        ],
+        [
+          "/fragment@34/__overlay__",
+          "io-channels",
+          8
+        ],
+        [
+          "/fragment@34/__overlay__",
+          "io-channels",
+          16
+        ],
+        [
+          "/fragment@60",
+          "target",
+          0
+        ],
+        [
+          "/fragment@61/__overlay__",
+          "io-channels",
+          0
+        ]
+      ]
+    },
+    "i2c9": {
+      "target": "/i2c9@11CB1000",
+      "phandle": 421,
+      "references": [
+        [
+          "/fragment@35",
+          "target",
+          0
+        ],
+        [
+          "/fragment@72",
+          "target",
+          0
+        ]
+      ]
+    },
+    "i2c8": {
+      "target": "/i2c8@11D04000",
+      "phandle": 420,
+      "references": [
+        [
+          "/fragment@36",
+          "target",
+          0
+        ],
+        [
+          "/fragment@59",
+          "target",
+          0
+        ],
+        [
+          "/fragment@71",
+          "target",
+          0
+        ]
+      ]
+    },
+    "i2c7": {
+      "target": "/i2c7@11D03000",
+      "phandle": 419,
+      "references": [
+        [
+          "/fragment@39",
+          "target",
+          0
+        ],
+        [
+          "/fragment@41",
+          "target",
+          0
+        ],
+        [
+          "/fragment@70",
+          "target",
+          0
+        ]
+      ]
+    },
+    "apuart0": {
+      "target": "/serial@11002000",
+      "phandle": 325,
+      "references": [
+        [
+          "/fragment@42",
+          "target",
+          0
+        ]
+      ]
+    },
+    "mt6360_pmu": {
+      "target": "/mt6360_pmu_dts",
+      "phandle": 3,
+      "references": [
+        [
+          "/fragment@46",
+          "target",
+          0
+        ]
+      ]
+    },
+    "mt6360_pmic": {
+      "target": "/mt6360_pmic_dts",
+      "phandle": 232,
+      "references": [
+        [
+          "/fragment@47",
+          "target",
+          0
+        ]
+      ]
+    },
+    "mt6360_typec": {
+      "target": "/type_c_port0",
+      "phandle": 461,
+      "references": [
+        [
+          "/fragment@48",
+          "target",
+          0
+        ],
+        [
+          "/fragment@57",
+          "target",
+          0
+        ]
+      ]
+    },
+    "i2c3": {
+      "target": "/i2c3@11CB0000",
+      "phandle": 414,
+      "references": [
+        [
+          "/fragment@49",
+          "target",
+          0
+        ],
+        [
+          "/fragment@66",
+          "target",
+          0
+        ]
+      ]
+    },
+    "spi5": {
+      "target": "/spi5@11019000",
+      "phandle": 405,
+      "references": [
+        [
+          "/fragment@50",
+          "target",
+          0
+        ]
+      ]
+    },
+    "gps": {
+      "target": "/gps@18C00000",
+      "phandle": 396,
+      "references": [
+        [
+          "/fragment@53",
+          "target",
+          0
+        ]
+      ]
+    },
+    "dsi0": {
+      "target": "/dsi@1400e000",
+      "phandle": 363,
+      "references": [
+        [
+          "/fragment@54",
+          "target",
+          0
+        ]
+      ]
+    },
+    "mt_pmic_vmc_ldo_reg": {
+      "target": "/mt6360_ldo_dts/ldo3",
+      "phandle": 76,
+      "references": [
+        [
+          "/fragment@54/__overlay__/panel5@0",
+          "ldo3-supply",
+          0
+        ]
+      ]
+    },
+    "lk_charger": {
+      "target": "/lk_charger",
+      "phandle": 447,
+      "references": [
+        [
+          "/fragment@55",
+          "target",
+          0
+        ]
+      ]
+    },
+    "phy_tuning": {
+      "target": "/phy_tuning",
+      "phandle": 449,
+      "references": [
+        [
+          "/fragment@56",
+          "target",
+          0
+        ]
+      ]
+    },
+    "swtp": {
+      "target": "/swtp",
+      "phandle": 409,
+      "references": [
+        [
+          "/fragment@58",
+          "target",
+          0
+        ],
+        [
+          "/fragment@82",
+          "target",
+          0
+        ]
+      ]
+    },
+    "md_auxadc": {
+      "target": "/md_auxadc",
+      "phandle": 299,
+      "references": [
+        [
+          "/fragment@61",
+          "target",
+          0
+        ]
+      ]
+    },
+    "pmic_clock_buffer_ctrl": {
+      "target": "/pmic_clock_buffer_ctrl",
+      "phandle": 452,
+      "references": [
+        [
+          "/fragment@62",
+          "target",
+          0
+        ]
+      ]
+    },
+    "i2c1": {
+      "target": "/i2c1@11D00000",
+      "phandle": 412,
+      "references": [
+        [
+          "/fragment@64",
+          "target",
+          0
+        ]
+      ]
+    },
+    "i2c5": {
+      "target": "/i2c5@11F00000",
+      "phandle": 416,
+      "references": [
+        [
+          "/fragment@68",
+          "target",
+          0
+        ]
+      ]
+    },
+    "gpio_usage_mapping": {
+      "target": "/gpio_usage_mapping",
+      "phandle": 300,
+      "references": [
+        [
+          "/fragment@73",
+          "target",
+          0
+        ]
+      ]
+    },
+    "gpio": {
+      "target": "/gpio@10005000",
+      "phandle": 55,
+      "references": [
+        [
+          "/fragment@74",
+          "target",
+          0
+        ]
+      ]
+    },
+    "mrdump_ext_rst": {
+      "target": "/mrdump_ext_rst",
+      "phandle": 453,
+      "references": [
+        [
+          "/fragment@75",
+          "target",
+          0
+        ]
+      ]
+    },
+    "irq_nfc": {
+      "target": "/irq_nfc",
+      "phandle": 348,
+      "references": [
+        [
+          "/fragment@76",
+          "target",
+          0
+        ]
+      ]
+    },
+    "touch": {
+      "target": "/touch",
+      "phandle": 454,
+      "references": [
+        [
+          "/fragment@77",
+          "target",
+          0
+        ],
+        [
+          "/fragment@87",
+          "target",
+          0
+        ]
+      ]
+    },
+    "subpmic_pmu_eint": {
+      "target": "/mt6360_pmu_eint",
+      "phandle": 451,
+      "references": [
+        [
+          "/fragment@78",
+          "target",
+          0
+        ]
+      ]
+    },
+    "tcpc_pd": {
+      "target": "/tcpc_pd",
+      "phandle": 455,
+      "references": [
+        [
+          "/fragment@79",
+          "target",
+          0
+        ]
+      ]
+    },
+    "smart_pa": {
+      "target": "/smart_pa",
+      "phandle": 456,
+      "references": [
+        [
+          "/fragment@80",
+          "target",
+          0
+        ]
+      ]
+    },
+    "dsi_te": {
+      "target": "/dsi_te",
+      "phandle": 364,
+      "references": [
+        [
+          "/fragment@81",
+          "target",
+          0
+        ]
+      ]
+    },
+    "md1_sim1_hot_plug_eint": {
+      "target": "/md1_sim1_hot_plug_eint",
+      "phandle": 457,
+      "references": [
+        [
+          "/fragment@83",
+          "target",
+          0
+        ]
+      ]
+    }
+  },
+  "fragments": {
+    "/fragment@0": {
+      "selector": "target",
+      "target": "/audio_extend"
+    },
+    "/fragment@1": {
+      "selector": "target",
+      "target": "/i2c6@11F01000"
+    },
+    "/fragment@2": {
+      "selector": "target",
+      "target": "/sound"
+    },
+    "/fragment@3": {
+      "selector": "target",
+      "target": "/pinctrl"
+    },
+    "/fragment@4": {
+      "selector": "target",
+      "target": "/kd_camera_hw1@1a004000"
+    },
+    "/fragment@5": {
+      "selector": "target",
+      "target": "/i2c2@11D01000"
+    },
+    "/fragment@6": {
+      "selector": "target",
+      "target": "/i2c4@11D02000"
+    },
+    "/fragment@7": {
+      "selector": "target",
+      "target": "/i2c4@11D02000"
+    },
+    "/fragment@8": {
+      "selector": "target",
+      "target": "/i2c2@11D01000"
+    },
+    "/fragment@9": {
+      "selector": "target",
+      "target": "/fixedregulator@0"
+    },
+    "/fragment@10": {
+      "selector": "target",
+      "target": "/fixedregulator@1"
+    },
+    "/fragment@11": {
+      "selector": "target",
+      "target": "/reserved-memory"
+    },
+    "/fragment@12": {
+      "selector": "target",
+      "target": "/chosen"
+    },
+    "/fragment@13": {
+      "selector": "target",
+      "target": "/mmc@11230000"
+    },
+    "/fragment@14": {
+      "selector": "target",
+      "target": "/disp_leds"
+    },
+    "/fragment@15": {
+      "selector": "target",
+      "target": "/odm"
+    },
+    "/fragment@16": {
+      "selector": "target",
+      "target": "/kp@10010000"
+    },
+    "/fragment@17": {
+      "selector": "target",
+      "target": "/pinctrl"
+    },
+    "/fragment@18": {
+      "selector": "target",
+      "target": "/i2c0@11015000"
+    },
+    "/fragment@19": {
+      "selector": "target",
+      "target": "/pinctrl"
+    },
+    "/fragment@20": {
+      "selector": "target",
+      "target": "/i2c6@11F01000"
+    },
+    "/fragment@21": {
+      "selector": "target",
+      "target": "/pinctrl"
+    },
+    "/fragment@22": {
+      "selector": "target",
+      "target": "/pinctrl"
+    },
+    "/fragment@23": {
+      "selector": "target",
+      "target": "/mtkfb"
+    },
+    "/fragment@24": {
+      "selector": "target",
+      "target": "/dispsys_config@14116000"
+    },
+    "/fragment@25": {
+      "selector": "target",
+      "target": "/battery"
+    },
+    "/fragment@26": {
+      "selector": "target",
+      "target": "/accdet"
+    },
+    "/fragment@27": {
+      "selector": "target",
+      "target": "/irtx_pwm"
+    },
+    "/fragment@28": {
+      "selector": "target",
+      "target": "/pinctrl"
+    },
+    "/fragment@29": {
+      "selector": "target",
+      "target": "/oplus_fp_common"
+    },
+    "/fragment@30": {
+      "selector": "target",
+      "target": "/pinctrl"
+    },
+    "/fragment@31": {
+      "selector": "target",
+      "target": "/fingerprint"
+    },
+    "/fragment@32": {
+      "selector": "target",
+      "target": "/spi1@11010000"
+    },
+    "/fragment@33": {
+      "selector": "target",
+      "target": "/pinctrl"
+    },
+    "/fragment@34": {
+      "selector": "target",
+      "target": "/charger"
+    },
+    "/fragment@35": {
+      "selector": "target",
+      "target": "/i2c9@11CB1000"
+    },
+    "/fragment@36": {
+      "selector": "target",
+      "target": "/i2c8@11D04000"
+    },
+    "/fragment@37": {
+      "selector": "target",
+      "target": "/pinctrl"
+    },
+    "/fragment@38": {
+      "selector": "target",
+      "target": "/odm"
+    },
+    "/fragment@39": {
+      "selector": "target",
+      "target": "/i2c7@11D03000"
+    },
+    "/fragment@40": {
+      "selector": "target",
+      "target": "/pinctrl"
+    },
+    "/fragment@41": {
+      "selector": "target",
+      "target": "/i2c7@11D03000"
+    },
+    "/fragment@42": {
+      "selector": "target",
+      "target": "/serial@11002000"
+    },
+    "/fragment@43": {
+      "selector": "target",
+      "target": "/pinctrl"
+    },
+    "/fragment@44": {
+      "selector": "target",
+      "target": "/pinctrl"
+    },
+    "/fragment@45": {
+      "selector": "target",
+      "target": "/pinctrl"
+    },
+    "/fragment@46": {
+      "selector": "target",
+      "target": "/mt6360_pmu_dts"
+    },
+    "/fragment@47": {
+      "selector": "target",
+      "target": "/mt6360_pmic_dts"
+    },
+    "/fragment@48": {
+      "selector": "target",
+      "target": "/type_c_port0"
+    },
+    "/fragment@49": {
+      "selector": "target",
+      "target": "/i2c3@11CB0000"
+    },
+    "/fragment@50": {
+      "selector": "target",
+      "target": "/spi5@11019000"
+    },
+    "/fragment@51": {
+      "selector": "target",
+      "target": "/pinctrl"
+    },
+    "/fragment@52": {
+      "selector": "target",
+      "target": "/pinctrl"
+    },
+    "/fragment@53": {
+      "selector": "target",
+      "target": "/gps@18C00000"
+    },
+    "/fragment@54": {
+      "selector": "target",
+      "target": "/dsi@1400e000"
+    },
+    "/fragment@55": {
+      "selector": "target",
+      "target": "/lk_charger"
+    },
+    "/fragment@56": {
+      "selector": "target",
+      "target": "/phy_tuning"
+    },
+    "/fragment@57": {
+      "selector": "target",
+      "target": "/type_c_port0"
+    },
+    "/fragment@58": {
+      "selector": "target",
+      "target": "/swtp"
+    },
+    "/fragment@59": {
+      "selector": "target",
+      "target": "/i2c8@11D04000"
+    },
+    "/fragment@60": {
+      "selector": "target",
+      "target": "/auxadc@11001000"
+    },
+    "/fragment@61": {
+      "selector": "target",
+      "target": "/md_auxadc"
+    },
+    "/fragment@62": {
+      "selector": "target",
+      "target": "/pmic_clock_buffer_ctrl"
+    },
+    "/fragment@63": {
+      "selector": "target",
+      "target": "/i2c0@11015000"
+    },
+    "/fragment@64": {
+      "selector": "target",
+      "target": "/i2c1@11D00000"
+    },
+    "/fragment@65": {
+      "selector": "target",
+      "target": "/i2c2@11D01000"
+    },
+    "/fragment@66": {
+      "selector": "target",
+      "target": "/i2c3@11CB0000"
+    },
+    "/fragment@67": {
+      "selector": "target",
+      "target": "/i2c4@11D02000"
+    },
+    "/fragment@68": {
+      "selector": "target",
+      "target": "/i2c5@11F00000"
+    },
+    "/fragment@69": {
+      "selector": "target",
+      "target": "/i2c6@11F01000"
+    },
+    "/fragment@70": {
+      "selector": "target",
+      "target": "/i2c7@11D03000"
+    },
+    "/fragment@71": {
+      "selector": "target",
+      "target": "/i2c8@11D04000"
+    },
+    "/fragment@72": {
+      "selector": "target",
+      "target": "/i2c9@11CB1000"
+    },
+    "/fragment@73": {
+      "selector": "target",
+      "target": "/gpio_usage_mapping"
+    },
+    "/fragment@74": {
+      "selector": "target",
+      "target": "/gpio@10005000"
+    },
+    "/fragment@75": {
+      "selector": "target",
+      "target": "/mrdump_ext_rst"
+    },
+    "/fragment@76": {
+      "selector": "target",
+      "target": "/irq_nfc"
+    },
+    "/fragment@77": {
+      "selector": "target",
+      "target": "/touch"
+    },
+    "/fragment@78": {
+      "selector": "target",
+      "target": "/mt6360_pmu_eint"
+    },
+    "/fragment@79": {
+      "selector": "target",
+      "target": "/tcpc_pd"
+    },
+    "/fragment@80": {
+      "selector": "target",
+      "target": "/smart_pa"
+    },
+    "/fragment@81": {
+      "selector": "target",
+      "target": "/dsi_te"
+    },
+    "/fragment@82": {
+      "selector": "target",
+      "target": "/swtp"
+    },
+    "/fragment@83": {
+      "selector": "target",
+      "target": "/md1_sim1_hot_plug_eint"
+    },
+    "/fragment@84": {
+      "selector": "target",
+      "target": "/pwrap@10026000/mt6359-pmic/mt6359regulator/ldo_vcamio"
+    },
+    "/fragment@85": {
+      "selector": "target",
+      "target": "/mt6360_ldo_dts/ldo2"
+    },
+    "/fragment@86": {
+      "selector": "target",
+      "target": "/kd_camera_hw1@1a004000"
+    },
+    "/fragment@87": {
+      "selector": "target",
+      "target": "/touch"
+    },
+    "/fragment@88": {
+      "selector": "target",
+      "target": "/kp@10010000"
+    }
+  },
+  "status_overrides": [
+    {
+      "path": "/accdet",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@26/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/dispsys_config@14116000",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@24/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/dsi@1400e000",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@54/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/dsi_te",
+      "base": "disabled",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@81/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/fingerprint",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@31/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/fixedregulator@0",
+      "base": "disabled",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@9/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/fixedregulator@1",
+      "base": "disabled",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@10/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/gps@18C00000",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@53/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/i2c3@11CB0000",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@49/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/i2c7@11D03000",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@41/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/i2c9@11CB1000",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@35/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/irq_nfc",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@76/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/irtx_pwm",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@27/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/kd_camera_hw1@1a004000",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@4/__overlay__",
+          "okay"
+        ],
+        [
+          "/fragment@86/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/kp@10010000",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@16/__overlay__",
+          "okay"
+        ],
+        [
+          "/fragment@88/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/md1_sim1_hot_plug_eint",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@83/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/mmc@11230000",
+      "base": "disabled",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@13/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/mt6360_ldo_dts/ldo2",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@85/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/mt6360_pmu_eint",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@78/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/mtkfb",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@23/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/pmic_clock_buffer_ctrl",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@62/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/pwrap@10026000/mt6359-pmic/mt6359regulator/ldo_vcamio",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@84/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/serial@11002000",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@42/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/smart_pa",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@80/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/spi1@11010000",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@32/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/spi5@11019000",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@50/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/swtp",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@82/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/tcpc_pd",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@79/__overlay__",
+          "okay"
+        ]
+      ]
+    },
+    {
+      "path": "/touch",
+      "base": "<absent>",
+      "overlay_result": "okay",
+      "writes": [
+        [
+          "/fragment@77/__overlay__",
+          "okay"
+        ],
+        [
+          "/fragment@87/__overlay__",
+          "okay"
+        ]
+      ]
+    }
+  ]
+}

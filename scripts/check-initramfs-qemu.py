@@ -22,6 +22,8 @@ def main():
     parser.add_argument("--expected-kernel-sha256", default=IMAGE_SHA256,
                         help="Required image digest from the reviewed build provenance")
     parser.add_argument("--expected-release", default="6.18.33-android17-5-maybe-dirty-4k")
+    parser.add_argument("--virt-dtb", type=Path, help="Synthetic QEMU virt device tree")
+    parser.add_argument("--memory-mib", type=int, default=1024)
     options = parser.parse_args()
     options.out.mkdir(parents=True, exist_ok=True)
     report = {"passed": False, "platform": "QEMU virt only", "phone_boot_tested": False,
@@ -30,6 +32,9 @@ def main():
     process = None
     log_path = options.out / "console.log"
     try:
+        if options.memory_mib <= 0:
+            raise ValueError("QEMU memory size must be positive")
+        report["memory_mib"] = options.memory_mib
         if not re.fullmatch(r"[a-f0-9]{64}", options.expected_kernel_sha256):
             raise ValueError("invalid expected Image SHA-256")
         if not re.fullmatch(r"[A-Za-z0-9._+\-]{1,160}", options.expected_release):
@@ -43,11 +48,14 @@ def main():
         report["qemu_version"] = subprocess.check_output(
             ["qemu-system-aarch64", "--version"], text=True).strip()
         command = ["qemu-system-aarch64", "-machine", "virt,gic-version=3", "-accel", "tcg",
-                   "-cpu", "max", "-smp", "2", "-m", "1024", "-nodefaults",
+                   "-cpu", "max", "-smp", "2", "-m", str(options.memory_mib), "-nodefaults",
                    "-display", "none", "-monitor", "none", "-serial", "stdio",
                    "-nic", "none", "-no-reboot", "-kernel", str(options.kernel.resolve()),
                    "-initrd", str(options.initrd.resolve()), "-append",
                    "console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init loglevel=7 panic=-1"]
+        if options.virt_dtb:
+            report["synthetic_virt_dtb_sha256"] = hashlib.sha256(options.virt_dtb.read_bytes()).hexdigest()
+            command.extend(("-dtb", str(options.virt_dtb.resolve())))
         report["command"] = command
         start = time.monotonic()
         found_at = None

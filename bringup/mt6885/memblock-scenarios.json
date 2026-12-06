@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "ram": [
+    "0x40000000",
+    "0x240000000"
+  ],
+  "scenarios": {
+    "normal_original_414": {
+      "fdt_sha256": "2db8d54d4d6cc8b85bf087ae0d183e822851ba226da0aa1cf3dd4198b1416060",
+      "image": [
+        "0x40080000",
+        "0x43358000"
+      ],
+      "initrd": [
+        "0x47c80000",
+        "0x48b22000"
+      ],
+      "fdt_size_bytes": 298521,
+      "boot_header_dtb_address": "0x4bc80000",
+      "boot_header_dtb_address_measured_at_runtime": false
+    },
+    "normal_compiled_run2_414": {
+      "fdt_sha256": "341f7aacb85314a262296cdab26f97fe3c8b913df78cbedc01e56e1befb866b2",
+      "image": [
+        "0x40080000",
+        "0x432b0000"
+      ],
+      "initrd": [
+        "0x47c80000",
+        "0x48b22000"
+      ],
+      "fdt_size_bytes": 298521,
+      "boot_header_dtb_address": "0x4bc80000",
+      "boot_header_dtb_address_measured_at_runtime": false
+    },
+    "normal_compiled_run5_414": {
+      "fdt_sha256": "ab49805ad3ca635c648c2ef94135ace7090aa33f110782124b567f6aeae1a63c",
+      "image": [
+        "0x40080000",
+        "0x432b0000"
+      ],
+      "initrd": [
+        "0x47c80000",
+        "0x48b22000"
+      ],
+      "fdt_size_bytes": 298521,
+      "boot_header_dtb_address": "0x4bc80000",
+      "boot_header_dtb_address_measured_at_runtime": false
+    }
+  },
+  "qemu_guest_ram_mib": 8192,
+  "zmc_policy": "Preserve all 848 MiB as a mapped reservation in the fixed-window experiment. No OEM CMA or firmware consumer is enabled."
+}
