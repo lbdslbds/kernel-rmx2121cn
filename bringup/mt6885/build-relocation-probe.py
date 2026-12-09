@@ -80,7 +80,7 @@ SECTIONS {
             options = ["-DRMX_QEMU_RELOCATION_TEST"] if test_mode else []
             subprocess.run(["clang", "--target=aarch64-none-elf", *options, "-c",
                             str(HERE / "relocate-entry.S"), "-o", "entry.o"], check=True, cwd=tmp)
-            subprocess.run(["ld.lld", "-T", "image.ld", "--defsym", f"EFFECTIVE={effective}",
+            subprocess.run(["ld.lld", "--no-relax", "-T", "image.ld", "--defsym", f"EFFECTIVE={effective}",
                             "entry.o", "payload.o", "-o", "wrapped.elf"], check=True, cwd=tmp)
             subprocess.run(["llvm-objcopy", "-O", "binary", "wrapped.elf", "wrapped.bin"],
                            check=True, cwd=tmp)

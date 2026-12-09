@@ -57,8 +57,7 @@ relocate:
 	tst	x7, #1			/* Boot protocol requires MMU off */
 	b.ne	stop
 	/* Run copy loop above the source; the destination overlaps its prefix. */
-	adr	x7, copy_stage
-	br	x7
+	b	copy_stage
 
 stop:
 	wfe
@@ -68,8 +67,10 @@ stop:
 	.section .text.copy, "ax", %progbits
 	.p2align  2
 copy_stage:
-	adr	x4, payload_start
-	adr	x5, payload_end
+	adrp	x4, payload_start
+	add	x4, x4, :lo12:payload_start
+	adrp	x5, payload_end
+	add	x5, x5, :lo12:payload_end
 	ldr	x6, =0x40000000
 	mov	x7, x6
 3:
