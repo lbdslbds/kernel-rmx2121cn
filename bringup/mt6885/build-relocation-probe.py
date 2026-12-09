@@ -94,60 +94,13 @@ SECTIONS {
             require(wrapped[PREFIX:PREFIX + len(padded)] == padded, "wrapped payload bytes changed")
             require(LOAD + PREFIX + len(padded) > DEST + len(padded),
                     "relocation copy stage could be overwritten")
-        # QEMU direct boot can honor a payload's legacy text_offset differently
-        # from LK. Use its aligned entry, copy the wrapper upward to the exact
-        # measured load address, and let the wrapper move ACK back down.
-        bounce = """	.section .text, "ax", %progbits
-	.global _start
-_start:
-	b	vm_copy
-	.long	0
-	.quad	0
-	.quad	HARNESS_SIZE
-	.quad	0xa
-	.quad	0
-	.quad	0
-	.quad	0
-	.long	0x644d5241
-	.long	0
-vm_copy:
-	adr	x4, wrapped
-	ldr	x5, =WRAPPER_LOAD
-	mov	x6, x5
-	ldr	x7, =WRAPPER_LEN
-	add	x4, x4, x7
-	add	x5, x5, x7
-1:
-	ldr	x8, [x4, #-8]!
-	str	x8, [x5, #-8]!
-	cmp	x5, x6
-	b.hi	1b
-	dsb	sy
-	ic	iallu
-	dsb	sy
-	isb
-	br	x6
-	.ltorg
-	.balign 4096
-wrapped:
-	.incbin "qemu-wrapper.bin"
-"""
-        wrapper_qemu = wrapper_qemu.ljust(align(len(wrapper_qemu), 8), b"\0")
-        (tmp / "qemu-wrapper.bin").write_bytes(wrapper_qemu)
-        (tmp / "harness.S").write_text(bounce, encoding="ascii")
-        subprocess.run(["clang", "--target=aarch64-none-elf", "-c", "harness.S",
-                        f"-DWRAPPER_LOAD={LOAD}", f"-DWRAPPER_LEN={len(wrapper_qemu)}",
-                        f"-DHARNESS_SIZE={align(PREFIX + len(wrapper_qemu), PAGE)}",
-                        "-o", "harness.o"], check=True, cwd=tmp)
-        subprocess.run(["llvm-objcopy", "-O", "binary", "--only-section=.text",
-                        "harness.o", "qemu-harness.Image"], check=True, cwd=tmp)
-        harness = (tmp / "qemu-harness.Image").read_bytes()
-        require(harness[56:60] == b"ARMd" and harness[PREFIX:] == wrapper_qemu,
-                "QEMU harness image does not contain the test wrapper")
+        # The legacy nonzero text_offset places this Image at RAM+0x80000 on
+        # QEMU virt. QEMU relocates its own zero-offset Images by 2 MiB to
+        # avoid the small loader at RAM base, so no second wrapper is needed.
     compressed = gzip.compress(wrapper, compresslevel=9, mtime=0)
     require(gzip.decompress(compressed) == wrapper, "gzip round-trip failed")
     for name, data in (("wrapped.Image", wrapper), ("wrapped.Image.gz", compressed),
-                       ("qemu-harness.Image", harness)):
+                       ("qemu-harness.Image", wrapper_qemu)):
         (args.out / name).write_bytes(data)
         output[name] = {"bytes": len(data), "sha256": sha(data)}
     report = {
