@@ -293,6 +293,8 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--image", type=Path, required=True)
     parser.add_argument("--probe-log", type=Path)
+    parser.add_argument("--require-probe-match", action="store_true",
+                        help="Require direct probe input, a successful replay, and the same addresses")
     args = parser.parse_args()
     evidence = load(HERE / "evidence-map.json")
     observed = load(ROOT / "reports/reserved-memory-contract-20261031.json")
@@ -339,6 +341,13 @@ def main():
     representative = old_layouts["normal_compiled_run5_414"]
     probe = (collect_probe(args.probe_log, ram, old, target_bases, representative, expected_zmc)
              if args.probe_log else None)
+    if args.require_probe_match:
+        require(probe is not None and probe["replayed_from_measured_memblock"]
+                and not probe["changed_from_measured_memblock_model"]
+                and not probe["changed_from_previous_measured_bases"]
+                and probe["zmc_cma_suffix_present_in_final_reserved_table"]
+                and probe["zmc_released_prefix_present_and_not_reserved"],
+                "the captured OEM memory contract didn't reproduce")
 
     # Close the placement assumption explicitly: stock Image uses +0x80000,
     # but the ACK binary is checked from its own ARM64 header.
@@ -353,7 +362,9 @@ def main():
 
     # First fixed experiment keeps the entire ZMC request. Releasing its prefix
     # requires a separate review of its firmware and old CMA use.
-    candidate = {key: row["selected"] for key, row in representative.items()}
+    candidate = ({key: recorded_range(row) for key, row in probe["allocated"].items()}
+                 if args.require_probe_match else
+                 {key: row["selected"] for key, row in representative.items()})
     require(not any(value.overlap(item.span) for value in candidate.values() for item in fixed)
             and not any(left.overlap(right) for i, left in enumerate(candidate.values())
                         for right in list(candidate.values())[i + 1:]),
@@ -373,18 +384,21 @@ def main():
                                    "lk_actual_placement_for_ack_observed": False},
         "qemu_fixed_window_candidate": {key: value.as_json() for key, value in candidate.items()},
         "candidate_zmc_kept_full": True, "candidate_zmc_bytes": candidate[ZMC].size,
-        "candidate_zmc_prefix_reclaimed": False, "unmeasured_model_only_bases": sorted(set(candidate) - set(target_bases)),
+        "candidate_zmc_prefix_reclaimed": False,
+        "candidate_uses_direct_probe": args.require_probe_match,
+        "unmeasured_model_only_bases": ([] if args.require_probe_match else
+                                       sorted(set(candidate) - set(target_bases))),
         "scope": [
             "OEM replay uses neutral flags, top-down allocation, recorded Image/initrd extents and an optional DT header placement assumption. Other early firmware/allocator state must be confirmed by the probe.",
             "Replay encodes the observed 576 MiB ZMC CMA suffix as a source-backed callback effect. This does not independently choose or validate that size.",
             "The ACK prediction omits unknown LK/initrd/FDT and early state. The separate QEMU run tests a synthetic tree and does not establish phone placement.",
-            "The fixed-window list contains four predicted addresses. It may only supply the QEMU fixture until observed data is obtained."
+            "The fixture uses the twelve 4.14 probe bases only when --require-probe-match is supplied and passes. The QEMU fixture does not establish firmware ownership or certify a phone layout."
         ],
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"oem_observed_matches_per_scenario": len(target_bases),
-                      "scenarios": len(scenarios), "model_only_bases": len(candidate) - len(target_bases),
+                      "scenarios": len(scenarios), "model_only_bases": len(report["unmeasured_model_only_bases"]),
                       "ack_changed_model_bases": len(report["changed_model_bases"]),
                       "old_header_addr_compatible_with_ack": header_compatible}))
 

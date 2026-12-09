@@ -97,6 +97,7 @@ def main():
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--initrd", type=Path, required=True)
     parser.add_argument("--model", type=Path, required=True)
+    parser.add_argument("--relocation", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     manifest = load(args.manifest)
@@ -104,6 +105,10 @@ def main():
     image_sha = manifest["files"]["Image"]["sha256"]
     require(image_sha == model["kernel_image_placement"]["sha256"],
             "QEMU image and memory replay used different kernels")
+    relocation = load(args.relocation / "manifest.json") if args.relocation else None
+    if relocation:
+        require(relocation["ack"]["sha256"] == image_sha and relocation["kernel_release"] ==
+                manifest["kernel_release"], "relocation wrapper contains a different ACK image")
     scenarios = load(HERE / "memblock-scenarios.json")
     memory_mib = scenarios["qemu_guest_ram_mib"]
     inputs = load(HERE / "evidence-map.json")["reserved_memory_mapping"]
@@ -130,14 +135,15 @@ def main():
                 "QEMU guest RAM does not match the intended address interval")
         args.out.mkdir(parents=True, exist_ok=True)
         results = {}
-        for mode in ("dynamic", "fixed"):
+        modes = ("dynamic", "fixed", "fixed-relocated") if relocation else ("dynamic", "fixed")
+        for mode in modes:
             nodes = dict(baseline)
             nodes[RESERVED] = {"#address-cells": struct.pack(">I", 2),
                                "#size-cells": struct.pack(">I", 2), "ranges": b""}
             expected = {}
             for path, properties in fixtures:
                 props = dict(properties)
-                if mode == "fixed" and "size" in props:
+                if mode != "dynamic" and "size" in props:
                     candidate = model["qemu_fixed_window_candidate"][path]
                     start = int(candidate["start"], 16)
                     require(candidate["bytes"] == struct.unpack(">Q", props["size"])[0],
@@ -155,9 +161,14 @@ def main():
             roundtrip, mem_rsv = read_fdt(binary)
             require(not mem_rsv and roundtrip == nodes, f"{mode} DT fixture changed during compilation")
             run_out = args.out / mode
+            kernel = args.kernel
+            boot_sha = image_sha
+            if mode == "fixed-relocated":
+                kernel = args.relocation / "qemu-harness.Image"
+                boot_sha = relocation["files"]["qemu-harness.Image"]["sha256"]
             subprocess.run([sys.executable, str(ROOT / "scripts/check-initramfs-qemu.py"),
-                            "--kernel", str(args.kernel), "--initrd", str(args.initrd), "--out", str(run_out),
-                            "--expected-kernel-sha256", image_sha,
+                            "--kernel", str(kernel), "--initrd", str(args.initrd), "--out", str(run_out),
+                            "--expected-kernel-sha256", boot_sha,
                             "--expected-release", manifest["kernel_release"],
                             "--virt-dtb", str(binary), "--memory-mib", str(memory_mib)], check=True)
             verification = load(run_out / "verification.json")
@@ -165,6 +176,7 @@ def main():
                     sha256(binary.read_bytes()).hexdigest(), f"{mode} QEMU verification differs")
             found = read_console(run_out / "console.log")
             results[mode] = {"qemu_pid1_passed": True, "of_reservations": check_layout(found, expected, mode),
+                             "boot_image_sha256": boot_sha,
                              "synthetic_virt_dtb_sha256": verification["synthetic_virt_dtb_sha256"],
                              "console_sha256": verification["console_sha256"],
                              "idle_observation_seconds_reported": verification["idle_observation_seconds"]}
@@ -178,12 +190,17 @@ def main():
     fixed_dynamic_keys = model["qemu_fixed_window_candidate"]
     require(any(results["fixed"]["of_reservations"][path]["start"] != dynamic_bases[path]["start"]
                 for path in fixed_dynamic_keys), "test layouts did not exercise different addresses")
+    if relocation:
+        require(results["fixed-relocated"]["of_reservations"] == results["fixed"]["of_reservations"],
+                "relocation changed memory reservation results")
     report = {"schema_version": 1, "passed": True, "kernel_sha256": image_sha,
               "kernel_release": manifest["kernel_release"], "guest_ram_mib": memory_mib,
               "firmware_or_phone_executed": False, "qemu_virt_synthetic_tree": True,
               "dynamic_qemu_differed_from_confirmed_oem": changed_from_hardware,
               "dynamic_qemu_differed_from_ack_replay": different_from_model,
-              "fixed_layout_has_four_unmeasured_model_inputs": True,
+              "fixed_layout_uses_direct_probe": model["candidate_uses_direct_probe"],
+              "fixed_layout_model_only_bases": model["unmeasured_model_only_bases"],
+              "legacy_load_relocation_reached_pid1": "fixed-relocated" in results,
               "zmc_fixed_policy": "Keep entire request reserved, without OEM CMA semantics",
               "layouts": results}
     (args.out / "verification.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

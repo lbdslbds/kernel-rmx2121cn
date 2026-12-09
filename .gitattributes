@@ -1,3 +1,4 @@
 bringup/**/*.dts text eol=lf
 patches/minimal-ack/*.patch text eol=lf
 patches/reserved-memory-probe/*.patch text eol=lf
+bringup/mt6885/memblock-probe-*.txt text eol=lf

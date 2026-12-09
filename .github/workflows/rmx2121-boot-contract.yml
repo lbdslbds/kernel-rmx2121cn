@@ -57,11 +57,18 @@ jobs:
         run: |
           python3 bringup/mt6885/replay-memory.py \
             --image artifacts/minimal-ack/kernel/Image \
+            --probe-log bringup/mt6885/memblock-probe-20261209.txt --require-probe-match \
             --out artifacts/boot-contract/memory/model.json
       - name: Build the diagnostic initramfs
         run: |
           python3 bringup/minimal-initramfs/build.py \
             --out artifacts/minimal-ack/initramfs --clang clang --lld ld.lld
+      - name: Build the ARM64 relocation probe
+        run: |
+          python3 bringup/mt6885/build-relocation-probe.py \
+            --image artifacts/minimal-ack/kernel/Image \
+            --manifest artifacts/minimal-ack/kernel/build-manifest.json \
+            --out artifacts/boot-contract/memory/relocation
       - name: Exercise dynamic and fixed reservations with the 6.18 allocator
         run: |
           python3 bringup/mt6885/check-memory-qemu.py \
@@ -69,6 +76,7 @@ jobs:
             --manifest artifacts/minimal-ack/kernel/build-manifest.json \
             --initrd artifacts/minimal-ack/initramfs/initramfs.cpio.gz \
             --model artifacts/boot-contract/memory/model.json \
+            --relocation artifacts/boot-contract/memory/relocation \
             --out artifacts/boot-contract/memory/qemu
       - name: Upload QEMU and memory results
         if: always()
