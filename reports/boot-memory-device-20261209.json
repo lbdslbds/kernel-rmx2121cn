@@ -1,0 +1,154 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-09",
+  "device": "RMX2121CN",
+  "project": "20601",
+  "probe": {
+    "actions_run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/47648906176",
+    "release": "4.14.186",
+    "boot_sha256": "f04396f77fc28776448a7a54714694639a57a4e43d2a8cd30d1ec6ecb60e74d9",
+    "running_config_sha256": "ab5f3832c509fa7fe113b70a16bb09ab52a1cca1ea55c20a6b9f71f7ad717305",
+    "cpu_online": "0-7",
+    "external_modules": 0,
+    "ram_or_virtual_mounts": 20,
+    "adb_connect_seconds": 28.9,
+    "last_diagnostic_uptime_seconds": 16.76
+  },
+  "dt": {
+    "dtbo_index": 5,
+    "raw_fdt_sha256": "250fa5ea69489aeb673e4cf056e529ac4e4cbe97aab084324dfef3795e33b0e3",
+    "nodes": 1250,
+    "changes_vs_20261031_by_name": [
+      {
+        "path": "/bootprof",
+        "property": "lk_logo_t"
+      },
+      {
+        "path": "/bootprof",
+        "property": "lk_t"
+      },
+      {
+        "path": "/bootprof",
+        "property": "pl_t"
+      },
+      {
+        "path": "/chosen",
+        "property": "atag,videolfb"
+      },
+      {
+        "path": "/chosen",
+        "property": "bootargs"
+      }
+    ],
+    "reserved_memory_properties_identical": true,
+    "fdt_physical": {
+      "start": "0x4bc80000",
+      "end_exclusive": "0x4bcc8e19",
+      "bytes": 298521
+    },
+    "published_records": {
+      "path": "bringup/mt6885/memblock-probe-20261209.txt",
+      "sha256": "44f2b9b25ef3fe824d4c832267449aa757abbccdc3557cb1fe682ed43f0c489a"
+    }
+  },
+  "memblock": {
+    "before_memory_rows": 19,
+    "before_reserved_rows": 6,
+    "after_memory_rows": 24,
+    "after_reserved_rows": 9,
+    "bottom_up": false,
+    "current_limit": "0xffffffffffffffff",
+    "all_12_match_replay_from_measured_prestate": true,
+    "allocated": {
+      "/reserved-memory/reserve-memory-ssmr": {
+        "start": "0x23fffe000",
+        "end_exclusive": "0x23ffff000",
+        "bytes": 4096
+      },
+      "/reserved-memory/reserve-memory-dram_r1_dummy_read": {
+        "start": "0x23fffd000",
+        "end_exclusive": "0x23fffe000",
+        "bytes": 4096
+      },
+      "/reserved-memory/reserve-memory-sspm_share": {
+        "start": "0x9f0f0000",
+        "end_exclusive": "0x9fa00000",
+        "bytes": 9502720
+      },
+      "/reserved-memory/reserve-memory-dram_r0_dummy_read": {
+        "start": "0x73fff000",
+        "end_exclusive": "0x74000000",
+        "bytes": 4096
+      },
+      "/reserved-memory/reserve-memory-scp_share": {
+        "start": "0x8d000000",
+        "end_exclusive": "0x8d300000",
+        "bytes": 3145728
+      },
+      "/reserved-memory/ion-carveout-heap": {
+        "start": "0xbff64000",
+        "end_exclusive": "0xbff70000",
+        "bytes": 49152
+      },
+      "/reserved-memory/zone-movable-cma-memory": {
+        "start": "0x20a000000",
+        "end_exclusive": "0x23f000000",
+        "bytes": 889192448
+      },
+      "/reserved-memory/reserve-memory-mcupm_share": {
+        "start": "0x9eef0000",
+        "end_exclusive": "0x9f0f0000",
+        "bytes": 2097152
+      },
+      "/reserved-memory/gps-reserve-memory": {
+        "start": "0xbd600000",
+        "end_exclusive": "0xbd700000",
+        "bytes": 1048576
+      },
+      "/reserved-memory/wifi-reserve-memory": {
+        "start": "0xbc000000",
+        "end_exclusive": "0xbcf20000",
+        "bytes": 15859712
+      },
+      "/reserved-memory/consys-reserve-memory": {
+        "start": "0xbd100000",
+        "end_exclusive": "0xbd550000",
+        "bytes": 4521984
+      },
+      "/reserved-memory/reserve-memory-adsp_share": {
+        "start": "0x76750000",
+        "end_exclusive": "0x77110000",
+        "bytes": 10223616
+      }
+    },
+    "zmc_576_mib_suffix_reserved": true,
+    "zmc_272_mib_prefix_released": true
+  },
+  "lk": {
+    "both_copies_identical": true,
+    "sha256": "c41f3c893a1ade2203387e7f5e253dedd55b1a439a0eccabb83932c4c88bb7e8",
+    "bytes": 5242880,
+    "analysis": "Read-only ARM/Thumb inspection. The 64-bit gzip path checks low 19 bits of its selected entry address and passes it as the decompressor destination. The 4.14 probe used 0x40080000. The address chosen for a different payload remains unmeasured.",
+    "physical_start_of_4_14": "0x40080000",
+    "hardware_watchdog_state_under_ack_confirmed": false,
+    "watchdog_dt_compatible": "mediatek,toprgu",
+    "watchdog_dt_range": [
+      "0x10007000",
+      "0x10008000"
+    ]
+  },
+  "restore": {
+    "boot_readback_matches_original": true,
+    "unchanged_partitions": [
+      "dtbo",
+      "vbmeta",
+      "recovery"
+    ],
+    "first_readback_transport_failed_then_independent_readback_passed": true,
+    "original_android_boot_completed": true,
+    "android": "17",
+    "kernel": "4.14.186+",
+    "verified_utc": "2026-12-09T14:41:20.3082374Z"
+  },
+  "scope": "One short 4.14 diagnostic on this RMX2121CN. The result establishes measured memory ranges and the existing 4.14 LK handoff."
+}

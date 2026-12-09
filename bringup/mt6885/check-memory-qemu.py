@@ -169,11 +169,16 @@ def main():
                 if mode != "transformed":
                     nodes[path] = props
             if mode == "transformed":
-                expected[RESERVED + "/mblock-16-pstore"]["reg"] = struct.pack(">QQ", 0x4d010000, 0x4f000)
+                original = expected[RESERVED + "/mblock-16-pstore"]
+                [(pstore_start, pstore_end)] = intervals(original["reg"])
+                console_start, console_end = 0x4d05f000, 0x4d09f000
+                require(pstore_start < console_start < console_end < pstore_end,
+                        "console is outside the original pstore reservation")
+                original["reg"] = struct.pack(">QQ", pstore_start, console_start - pstore_start)
                 expected[RESERVED + "/ramoops@4d05f000"] = {
-                    "reg": struct.pack(">QQ", 0x4d05f000, 0x40000), "no-map": b""}
+                    "reg": struct.pack(">QQ", console_start, console_end - console_start), "no-map": b""}
                 expected[RESERVED + "/pstore-tail@4d09f000"] = {
-                    "reg": struct.pack(">QQ", 0x4d09f000, 0x56000), "no-map": b""}
+                    "reg": struct.pack(">QQ", console_end, pstore_end - console_end), "no-map": b""}
             source, binary = scratch / (mode + ".dts"), scratch / (mode + ".dtb")
             source.write_text(dts(nodes), encoding="ascii")
             built = subprocess.run(["dtc", "-I", "dts", "-O", "dtb", "-o", str(binary), str(source)],
@@ -218,7 +223,11 @@ def main():
         print(json.dumps({"passed": True, "layout": "transformed",
                           "of_reservations": len(results["transformed"]["of_reservations"])}))
         return
-    old_bases = model["historic_measured_bases"]
+    if model["candidate_uses_direct_probe"]:
+        old_bases = {path: int(record["start"], 16)
+                     for path, record in model["oem_measured_preallocation_state"]["allocated"].items()}
+    else:
+        old_bases = model["historic_measured_bases"]
     dynamic_bases = results["dynamic"]["of_reservations"]
     changed_from_hardware = [path for path, start in old_bases.items()
                              if int(dynamic_bases[path]["start"], 16) != start]
@@ -243,7 +252,7 @@ def main():
     (args.out / "verification.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"passed": True, "fixed_reservations": len(results["fixed"]["of_reservations"]),
                       "dynamic_reservations": len(dynamic_bases),
-                      "changed_from_eight_confirmed_oem": changed_from_hardware,
+                      "changed_from_confirmed_oem": changed_from_hardware,
                       "changed_from_model": different_from_model}))
 
 
