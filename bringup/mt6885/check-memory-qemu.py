@@ -68,8 +68,9 @@ def read_console(path):
 
 
 def check_layout(found, expected, mode):
-    require(found.keys() == expected.keys(), f"{mode} did not log exactly its 42 OF reservations")
-    require(sum(p["no_map"] for p in found.values()) == 36, f"{mode} no-map inventory differs")
+    require(found.keys() == expected.keys(), f"{mode} did not log exactly its expected OF reservations")
+    require(sum(p["no_map"] for p in found.values()) ==
+            sum("no-map" in props for props in expected.values()), f"{mode} no-map inventory differs")
     for key, props in expected.items():
         row = found[key]
         bounds = (row["start"], row["end"])
@@ -98,13 +99,20 @@ def main():
     parser.add_argument("--initrd", type=Path, required=True)
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--relocation", type=Path)
+    parser.add_argument("--apply-measured-layout", action="store_true")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     manifest = load(args.manifest)
     model = load(args.model)
     image_sha = manifest["files"]["Image"]["sha256"]
-    require(image_sha == model["kernel_image_placement"]["sha256"],
-            "QEMU image and memory replay used different kernels")
+    if args.apply_measured_layout:
+        file_hash = sha256(args.model.read_bytes()).hexdigest()
+        require(manifest["measured_fdt_layout"]["mode"] == "qemu" and
+                manifest["measured_fdt_layout"]["source_model_sha256"] == file_hash and args.relocation,
+                "QEMU transform requires the matched layout build and relocation probe")
+    else:
+        require(image_sha == model["kernel_image_placement"]["sha256"],
+                "QEMU image and memory replay used different kernels")
     relocation = load(args.relocation / "manifest.json") if args.relocation else None
     if relocation:
         require(relocation["ack"]["sha256"] == image_sha and relocation["kernel_release"] ==
@@ -115,7 +123,7 @@ def main():
     fixtures = []
     for item in inputs:
         props = item["source_hardware_properties"]
-        if props.get("status", ["okay"])[0] in ("ok", "okay"):
+        if args.apply_measured_layout or props.get("status", ["okay"])[0] in ("ok", "okay"):
             fixtures.append((item["source_path"], serialize(props)))
 
     with TemporaryDirectory(prefix="rmx2121-memory-qemu-") as temporary:
@@ -135,14 +143,20 @@ def main():
                 "QEMU guest RAM does not match the intended address interval")
         args.out.mkdir(parents=True, exist_ok=True)
         results = {}
-        modes = ("dynamic", "fixed", "fixed-relocated") if relocation else ("dynamic", "fixed")
+        modes = (("transformed",) if args.apply_measured_layout else
+                 ("dynamic", "fixed", "fixed-relocated") if relocation else ("dynamic", "fixed"))
         for mode in modes:
             nodes = dict(baseline)
             nodes[RESERVED] = {"#address-cells": struct.pack(">I", 2),
                                "#size-cells": struct.pack(">I", 2), "ranges": b""}
+            if mode == "transformed":
+                nodes["/"] = {**nodes["/"], "realme,rmx2121-memory-test": b"rmx2121-virt-v1\0"}
             expected = {}
             for path, properties in fixtures:
                 props = dict(properties)
+                nodes[path] = props.copy()
+                if props.get("status") == b"disabled\0":
+                    continue
                 if mode != "dynamic" and "size" in props:
                     candidate = model["qemu_fixed_window_candidate"][path]
                     start = int(candidate["start"], 16)
@@ -151,7 +165,15 @@ def main():
                     props["reg"] = struct.pack(">QQ", start, candidate["bytes"])
                     for key in ("size", "alignment", "alloc-ranges"):
                         del props[key]
-                nodes[path] = expected[path] = props
+                expected[path] = props
+                if mode != "transformed":
+                    nodes[path] = props
+            if mode == "transformed":
+                expected[RESERVED + "/mblock-16-pstore"]["reg"] = struct.pack(">QQ", 0x4d010000, 0x4f000)
+                expected[RESERVED + "/ramoops@4d05f000"] = {
+                    "reg": struct.pack(">QQ", 0x4d05f000, 0x40000), "no-map": b""}
+                expected[RESERVED + "/pstore-tail@4d09f000"] = {
+                    "reg": struct.pack(">QQ", 0x4d09f000, 0x56000), "no-map": b""}
             source, binary = scratch / (mode + ".dts"), scratch / (mode + ".dtb")
             source.write_text(dts(nodes), encoding="ascii")
             built = subprocess.run(["dtc", "-I", "dts", "-O", "dtb", "-o", str(binary), str(source)],
@@ -163,7 +185,7 @@ def main():
             run_out = args.out / mode
             kernel = args.kernel
             boot_sha = image_sha
-            if mode == "fixed-relocated":
+            if mode in ("fixed-relocated", "transformed"):
                 kernel = args.relocation / "qemu-harness.Image"
                 boot_sha = relocation["files"]["qemu-harness.Image"]["sha256"]
             subprocess.run([sys.executable, str(ROOT / "scripts/check-initramfs-qemu.py"),
@@ -175,12 +197,27 @@ def main():
             require(verification["passed"] and verification["synthetic_virt_dtb_sha256"] ==
                     sha256(binary.read_bytes()).hexdigest(), f"{mode} QEMU verification differs")
             found = read_console(run_out / "console.log")
+            if mode == "transformed":
+                log = (run_out / "console.log").read_text(errors="replace")
+                require("RMX618_LAYOUT: locked 12 measured ranges" in log and
+                        "pstore: Registered ramoops as persistent store backend" in log,
+                        "device-tree adaptor or console-only pstore did not initialize")
             results[mode] = {"qemu_pid1_passed": True, "of_reservations": check_layout(found, expected, mode),
                              "boot_image_sha256": boot_sha,
                              "synthetic_virt_dtb_sha256": verification["synthetic_virt_dtb_sha256"],
                              "console_sha256": verification["console_sha256"],
                              "idle_observation_seconds_reported": verification["idle_observation_seconds"]}
 
+    if args.apply_measured_layout:
+        report = {"schema_version": 1, "passed": True, "kernel_sha256": image_sha,
+                  "kernel_release": manifest["kernel_release"], "layouts": results,
+                  "guest_ram_mib": memory_mib, "original_media_dt_on_phone": False,
+                  "relocation_and_measured_transform_reached_pid1": True,
+                  "pstore_backend_registered": True}
+        (args.out / "verification.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps({"passed": True, "layout": "transformed",
+                          "of_reservations": len(results["transformed"]["of_reservations"])}))
+        return
     old_bases = model["historic_measured_bases"]
     dynamic_bases = results["dynamic"]["of_reservations"]
     changed_from_hardware = [path for path, start in old_bases.items()

@@ -88,3 +88,59 @@ jobs:
             artifacts/minimal-ack/
           if-no-files-found: warn
           retention-days: 14
+
+  measured-fdt:
+    name: ACK measured FDT adaptor and console ramoops
+    needs: memory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      TZ: UTC
+      LC_ALL: C.UTF-8
+      GIT_TERMINAL_PROMPT: "0"
+      JOBS: "4"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16
+        with:
+          name: rmx2121-memory-QEMU-only-${{ github.run_id }}
+          path: artifacts
+      - name: Install build and QEMU tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            bc bison build-essential ca-certificates clang device-tree-compiler flex git gzip \
+            libelf-dev libssl-dev lld llvm python3 qemu-system-arm
+      - name: Build and test the measured-layout variant
+        run: |
+          RMX_FDT_LAYOUT=qemu bash scripts/build-minimal-ack.sh
+          kernel=artifacts/minimal-ack-layout-qemu/kernel
+          python3 bringup/mt6885/build-relocation-probe.py \
+            --image "$kernel/Image" --manifest "$kernel/build-manifest.json" \
+            --out artifacts/measured-fdt/relocation
+          python3 bringup/mt6885/check-memory-qemu.py \
+            --kernel "$kernel/Image" --manifest "$kernel/build-manifest.json" \
+            --initrd artifacts/minimal-ack/initramfs/initramfs.cpio.gz \
+            --model artifacts/boot-contract/memory/model.json \
+            --relocation artifacts/measured-fdt/relocation \
+            --apply-measured-layout --out artifacts/measured-fdt/qemu
+      - name: Compile the variant that checks the RMX2121 handoff
+        run: |
+          RMX_FDT_LAYOUT=phone bash scripts/build-minimal-ack.sh
+          kernel=artifacts/minimal-ack-layout-phone/kernel
+          python3 bringup/mt6885/build-relocation-probe.py \
+            --image "$kernel/Image" --manifest "$kernel/build-manifest.json" \
+            --out artifacts/measured-fdt/phone-wrapper
+      - name: Upload measured adaptor test and diagnostic kernel inputs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rmx2121-measured-fdt-NO-BOOT-IMG-${{ github.run_id }}
+          path: |
+            artifacts/measured-fdt/
+            artifacts/minimal-ack-layout-qemu/
+            artifacts/minimal-ack-layout-phone/
+          if-no-files-found: warn
+          retention-days: 14

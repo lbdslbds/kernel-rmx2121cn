@@ -5,7 +5,12 @@ umask 022
 
 project_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 inputs="$project_dir/bringup/minimal-core"
-artifact_root="$project_dir/artifacts/minimal-ack"
+layout="${RMX_FDT_LAYOUT:-}"
+case "$layout" in
+  "") artifact_root="$project_dir/artifacts/minimal-ack" ;;
+  phone|qemu) artifact_root="$project_dir/artifacts/minimal-ack-layout-$layout" ;;
+  *) printf '%s\n' 'Invalid measured device-tree layout mode.' >&2; exit 2 ;;
+esac
 diagnostics="$artifact_root/diagnostics"
 kernel_outputs="$artifact_root/kernel"
 if [[ -e "$diagnostics/build.log" || -e "$kernel_outputs/build-manifest.json" ]]; then
@@ -68,6 +73,14 @@ git -C "$source_dir" status --porcelain > "$diagnostics/source-status-before.txt
 [[ ! -s "$diagnostics/source-status-before.txt" ]]
 python3 "$inputs/source-patches.py" --source "$source_dir" \
   --patches "$project_dir/patches/minimal-ack" --diagnostics "$diagnostics"
+if [[ -n "$layout" ]]; then
+  layout_model="$project_dir/artifacts/boot-contract/memory/model.json"
+  layout_installer="$project_dir/bringup/mt6885/inject-fdt-layout.py"
+  python3 "$layout_installer" --source "$source_dir" --mode "$layout" \
+    --model "$layout_model" --diagnostics "$diagnostics"
+  git -C "$source_dir" status --porcelain > "$diagnostics/source-status-with-layout.txt"
+  sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-rmx2121-layout-'"$layout"'"/' "$diagnostics/requested.config"
+fi
 cp "$source_dir/Makefile" "$diagnostics/kernel-Makefile"
 cp "$source_dir/scripts/min-tool-version.sh" "$diagnostics/min-tool-version.sh"
 python3 - "$source_dir/Makefile" <<'PY'
@@ -89,7 +102,7 @@ make_args=(-C "$source_dir" O="$build_dir" ARCH=arm64 LLVM=1 LLVM_IAS=1)
 make "${make_args[@]}" defconfig
 cp "$build_dir/.config" "$diagnostics/cpu-baseline-defconfig.config"
 python3 "$inputs/preserve-cpu-defaults.py" --source "$source_dir" \
-  --baseline "$diagnostics/cpu-baseline-defconfig.config" --requested "$inputs/minimal.config" \
+  --baseline "$diagnostics/cpu-baseline-defconfig.config" --requested "$diagnostics/requested.config" \
   --output-config "$diagnostics/effective-requested.config" --output-report "$diagnostics/cpu-default-policy.json"
 make "${make_args[@]}" KCONFIG_ALLCONFIG="$diagnostics/effective-requested.config" allnoconfig
 cp "$build_dir/.config" "$diagnostics/allnoconfig.config"
@@ -114,6 +127,13 @@ cp "$build_dir/System.map" "$kernel_outputs/System.map"
 cp "$build_dir/.config" "$kernel_outputs/final.config"
 cp "$build_dir/include/config/kernel.release" "$kernel_outputs/kernelrelease.txt"
 git -C "$source_dir" status --porcelain > "$diagnostics/source-status-after.txt"
+if [[ -n "$layout" ]]; then
+  cmp "$diagnostics/source-status-with-layout.txt" "$diagnostics/source-status-after.txt"
+  python3 "$layout_installer" --source "$source_dir" --mode "$layout" \
+    --model "$layout_model" --diagnostics "$diagnostics" --verify-only
+  git -C "$source_dir" show HEAD:arch/arm64/kernel/setup.c > "$source_dir/arch/arm64/kernel/setup.c"
+  rm "$source_dir/"arch/arm64/kernel/rmx2121-layout{,-data}.h
+fi
 python3 "$inputs/source-patches.py" --source "$source_dir" \
   --patches "$project_dir/patches/minimal-ack" --diagnostics "$diagnostics" --verify-only
 cp "$inputs/target.json" "$kernel_outputs/target.json"
@@ -124,12 +144,14 @@ No block, network, USB, MMC/UFS or loadable-module support is intended.
 Generic architecture/OF/reserved-memory frameworks remain active.
 No phone testing is performed or authorized by this workflow.
 EOF
-python3 - "$kernel_outputs" "$diagnostics" <<'PY'
+python3 - "$kernel_outputs" "$diagnostics" "$layout" <<'PY'
 import gzip, hashlib, json, pathlib, re, struct, sys
-out, diag = map(pathlib.Path, sys.argv[1:])
+out, diag = map(pathlib.Path, sys.argv[1:3])
+layout = sys.argv[3]
 target = json.loads((out / 'target.json').read_text())
 release = (out / 'kernelrelease.txt').read_text().strip()
-assert release == target['expected_kernel_release'], release
+expected = f"6.18.33-rmx2121-layout-{layout}" if layout else target['expected_kernel_release']
+assert release == expected, release
 image = (out / 'Image').read_bytes()
 assert len(image) >= 64 and image[56:60] == b'ARMd'
 flags = struct.unpack_from('<Q', image, 24)[0]
@@ -147,6 +169,8 @@ manifest = {'schema_version': 1, 'not_for_flashing': True, 'phone_boot_tested': 
             'source_pristine_before_patches': True,
             'source_patch_verification': json.loads((diag / 'source-patches-after-build.json').read_text()),
             'toolchain_policy': target['toolchain_policy']}
+if layout:
+    manifest['measured_fdt_layout'] = json.loads((diag / 'measured-fdt-inputs.json').read_text())
 (out / 'build-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
 with (out / 'SHA256SUMS').open('w') as stream:
     for path in sorted(out.iterdir()):
