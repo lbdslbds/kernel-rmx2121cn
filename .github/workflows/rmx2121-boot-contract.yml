@@ -7,6 +7,10 @@ on:
         description: "Compile only the MT6885 USB power probe from measured memory data."
         type: boolean
         default: false
+      mirror_console:
+        description: "With phone_usb_probe_only, build the dual-console probe and check both OEM slots in QEMU."
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -164,6 +168,7 @@ jobs:
       GIT_TERMINAL_PROMPT: "0"
       JOBS: "4"
       RMX_FDT_LAYOUT: phone-usb-probe
+      RMX_MIRROR_CONSOLE: ${{ inputs.mirror_console && '1' || '0' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -200,4 +205,51 @@ jobs:
             artifacts/minimal-ack-layout-phone-usb-probe/
             artifacts/usb-power-relocation/
           if-no-files-found: warn
+          retention-days: 14
+
+  mirror-qemu:
+    if: inputs.phone_usb_probe_only && inputs.mirror_console
+    name: Read both OEM console slots from QEMU RAM
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TZ: UTC
+      LC_ALL: C.UTF-8
+      GIT_TERMINAL_PROMPT: "0"
+      JOBS: "4"
+      RMX_FDT_LAYOUT: qemu
+      RMX_MIRROR_CONSOLE: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install ARM64 and QEMU tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            bc bison build-essential ca-certificates clang device-tree-compiler flex git gzip \
+            libelf-dev libssl-dev lld llvm python3 qemu-system-arm
+      - name: Build the synthetic board test and compare the two physical console buffers
+        run: |
+          out=artifacts/mirror-test
+          model=artifacts/boot-contract/memory/model.json
+          kernel=artifacts/minimal-ack-layout-qemu/kernel
+          mkdir -p artifacts/boot-contract/memory "$out"
+          python3 bringup/mt6885/replay-memory.py --reservations-only \
+            --probe-log bringup/mt6885/memblock-probe-20261209.txt --require-probe-match --out "$model"
+          bash scripts/build-minimal-ack.sh
+          python3 bringup/minimal-initramfs/build.py --out "$out/initramfs" --clang clang --lld ld.lld
+          python3 bringup/mt6885/build-relocation-probe.py --image "$kernel/Image" \
+            --manifest "$kernel/build-manifest.json" --out "$out/relocation"
+          python3 bringup/mt6885/check-memory-qemu.py --kernel "$kernel/Image" \
+            --manifest "$kernel/build-manifest.json" --initrd "$out/initramfs/initramfs.cpio.gz" \
+            --model "$model" --relocation "$out/relocation" --apply-measured-layout --out "$out/qemu"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rmx2121-mirror-QEMU-only-${{ github.run_id }}
+          path: |
+            artifacts/mirror-test/qemu/
+            artifacts/minimal-ack-layout-qemu/diagnostics/
+            artifacts/minimal-ack-layout-qemu/kernel/build-manifest.json
           retention-days: 14

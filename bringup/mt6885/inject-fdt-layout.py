@@ -3,6 +3,7 @@
 import argparse
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -26,6 +27,12 @@ def main():
     args = parser.parse_args()
     source = args.source
     inputs = INPUTS
+    mirror = os.environ.get("RMX_MIRROR_CONSOLE", "0") == "1"
+    ram = Path("fs/pstore/ram.c")
+    if mirror:
+        if args.mode not in ("qemu", "phone-usb-probe"):
+            raise ValueError("Console duplication is confined to the diagnostic pair")
+        inputs += (ram,)
     usb_readout = SETUP.with_name("rmx2121-usb-power-readout.h")
     if args.mode == "phone-usb-probe":
         inputs += (usb_readout,)
@@ -36,6 +43,15 @@ def main():
     if git("rev-parse", "HEAD").decode().strip() != SOURCE:
         raise ValueError("source commit mismatch")
     target = args.diagnostics / "measured-fdt-inputs.json"
+    if mirror:
+        if not args.verify_only:
+            if sha256((source / ram).read_bytes()).hexdigest() != "39561700a9a9dd9598e2560ac081aaec07081f41cdfe8d2f22bd41a3f1e270d8":
+                raise ValueError("Unexpected original ramoops driver")
+            patch = str(HERE / "ramoops-mirror.patch")
+            git("-c", "core.autocrlf=false", "apply", "--check", patch)
+            git("-c", "core.autocrlf=false", "apply", patch)
+        if sha256((source / ram).read_bytes()).hexdigest() != "ff17a5a5f5dc27a3c7ded5901a7d966cabe6df36a38ccf6503c1d06feadf4b6a":
+            raise ValueError("Unexpected mirrored ramoops driver")
     if not args.verify_only:
         original = (source / SETUP).read_text()
         if (source / SETUP).read_bytes() != git("show", f"HEAD:{SETUP.as_posix()}"):
@@ -62,11 +78,14 @@ def main():
             shutil.copyfile(HERE / "usb-power-readout.h", source / usb_readout)
         subprocess.run([sys.executable, str(HERE / "fdt-measured-layout.py"),
                         "--mode", args.mode, "--model", str(args.model),
-                        "--output", str(source / INPUTS[2])], check=True)
+                        "--output", str(source / INPUTS[2]),
+                        *(["--mirror-console"] if mirror else [])], check=True)
 
     actual = {path.as_posix(): sha256((source / path).read_bytes()).hexdigest() for path in inputs}
     report = {"mode": args.mode, "source_commit": SOURCE, "files": actual,
               "source_model_sha256": sha256(args.model.read_bytes()).hexdigest()}
+    if mirror:
+        report["mirror_oem_console"] = True
     if args.verify_only:
         if json.loads(target.read_bytes()) != report:
             raise ValueError("measured layout source changed during construction")

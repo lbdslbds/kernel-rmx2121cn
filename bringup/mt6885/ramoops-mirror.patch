@@ -1,0 +1,77 @@
+--- a/fs/pstore/ram.c
++++ b/fs/pstore/ram.c
+@@ -83,6 +83,7 @@
+ 
+ struct ramoops_context {
+ 	struct persistent_ram_zone **dprzs;	/* Oops dump zones */
++	struct persistent_ram_zone *rmx_copy;
+ 	struct persistent_ram_zone *cprz;	/* Console zone */
+ 	struct persistent_ram_zone **fprzs;	/* Ftrace zones */
+ 	struct persistent_ram_zone *mprz;	/* PMSG zone */
+@@ -320,6 +321,8 @@
+ 		if (!cxt->cprz)
+ 			return -ENOMEM;
+ 		persistent_ram_write(cxt->cprz, record->buf, record->size);
++		if (cxt->rmx_copy)
++			persistent_ram_write(cxt->rmx_copy, record->buf, record->size);
+ 		return 0;
+ 	} else if (record->type == PSTORE_TYPE_FTRACE) {
+ 		int zonenum;
+@@ -461,6 +464,7 @@
+ 	persistent_ram_free(&cxt->mprz);
+ 
+ 	/* Free console PRZ */
++	persistent_ram_free(&cxt->rmx_copy);
+ 	persistent_ram_free(&cxt->cprz);
+ 
+ 	/* Free dump PRZs */
+@@ -726,6 +730,7 @@
+ 	struct ramoops_platform_data *pdata = dev->platform_data;
+ 	struct ramoops_platform_data pdata_local;
+ 	struct ramoops_context *cxt = &oops_cxt;
++	bool mirror = of_property_read_bool(dev_of_node(dev), "realme,mirror-oem-console");
+ 	size_t dump_mem_sz;
+ 	phys_addr_t paddr;
+ 	int err = -EINVAL;
+@@ -782,10 +787,23 @@
+ 	cxt->flags = pdata->flags;
+ 	cxt->ecc_info = pdata->ecc_info;
+ 
++	/* Only the two adjacent OEM console slots may be used. Preserve
++	 * the dump records before them and the ftrace/pmsg area after them.
++	 */
++	if (mirror && (cxt->phys_addr != 0x4d05f000 || cxt->size != 0x80000 ||
++		       cxt->console_size != 0x40000 || cxt->record_size ||
++		       cxt->ftrace_size || cxt->pmsg_size || cxt->memtype ||
++		       cxt->ecc_info.ecc_size ||
++		       !of_property_read_bool(dev_of_node(dev), "no-map"))) {
++		err = -EINVAL;
++		goto fail_out;
++	}
+ 	paddr = cxt->phys_addr;
+ 
+ 	dump_mem_sz = cxt->size - cxt->console_size - cxt->ftrace_size
+ 			- cxt->pmsg_size;
++	if (mirror)
++		dump_mem_sz -= cxt->console_size;
+ 	err = ramoops_init_przs("dmesg", dev, cxt, &cxt->dprzs, &paddr,
+ 				dump_mem_sz, cxt->record_size,
+ 				&cxt->max_dump_cnt, 0, 0);
+@@ -796,6 +814,17 @@
+ 			       cxt->console_size, 0);
+ 	if (err)
+ 		goto fail_init;
++
++	if (mirror) {
++		/* Signature zero selects the OEM reader's plain DBGC format. */
++		err = ramoops_init_prz("console", dev, cxt, &cxt->rmx_copy,
++				       &paddr, cxt->console_size, 0);
++		if (err) {
++			cxt->rmx_copy = NULL;
++			goto fail_init;
++		}
++		pr_info("RMX618_MIRROR: two OEM console slots enabled\n");
++	}
+ 
+ 	err = ramoops_init_prz("pmsg", dev, cxt, &cxt->mprz, &paddr,
+ 				cxt->pmsg_size, 0);

@@ -36,6 +36,7 @@ def main():
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--mode", choices=("qemu", "phone", "phone-usb-probe"), required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--mirror-console", action="store_true")
     args = parser.parse_args()
     model = load(args.model)
     snapshot = model["oem_measured_preallocation_state"]
@@ -64,6 +65,7 @@ def main():
         "#define RMX_LAYOUT_PSTORE_BYTES 0xe0000ULL",
         "#define RMX_LAYOUT_CONSOLE_START 0x4d05f000ULL",
         "#define RMX_LAYOUT_CONSOLE_BYTES 0x40000ULL",
+        f"#define RMX_MIRROR_CONSOLE {int(args.mirror_console)}",
         f'#define RMX_LAYOUT_TEST_PROP "{MARKER}"',
         f'#define RMX_LAYOUT_TEST_VALUE "{MARKER_VALUE}"',
         "static const char *const rmx_checked_props[] __initconst = {",

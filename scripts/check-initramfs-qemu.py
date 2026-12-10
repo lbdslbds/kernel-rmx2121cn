@@ -5,13 +5,60 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import socket
+import struct
 import subprocess
+from tempfile import TemporaryDirectory
 import time
 
 IMAGE_SHA256 = "f6c881edb063bd55d4ae7319a62a05b9c4f5b7960e5fe30bb5bc0a4d50e7373e"
 MARKERS = ["stage=entered", "pid=1", "mount-proc=0", "mount-sysfs=0",
            "mount-devtmpfs=-19", "devtmpfs=fallback-to-archive-character-nodes",
            "uname=0", "machine=aarch64", "stage=idle; persistent-storage=untouched-by-init"]
+
+
+def read_slot(raw):
+    """Apply the OEM 4.14 DBGC header checks and concatenate the ring in read order."""
+    sig, start, size = struct.unpack_from("<III", raw)
+    if len(raw) != 0x40000 or sig != 0x43474244 or not 0 <= start <= size <= len(raw) - 12 or not size:
+        raise ValueError("Invalid or empty OEM console slot")
+    return raw[12 + start:12 + size] + raw[12:12 + start]
+
+
+def verify_slots(endpoint, out, release):
+    # Freeze the guest while taking a single physical snapshot of both slots.
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(15)
+        sock.connect(str(endpoint))
+        with sock.makefile("rwb") as qmp:
+            if "QMP" not in json.loads(qmp.readline()):
+                raise ValueError("Missing QMP greeting")
+
+            def execute(command, **args):
+                qmp.write(json.dumps({"execute": command, "arguments": args}).encode() + b"\n")
+                qmp.flush()
+                while True:
+                    reply = json.loads(qmp.readline())
+                    if "event" not in reply:
+                        if "return" not in reply:
+                            raise ValueError(f"{command}: {reply}")
+                        return
+
+            execute("qmp_capabilities")
+            execute("stop")
+            dump = out / "qemu-oem-consoles.bin"
+            execute("pmemsave", val=0x4d05f000, size=0x80000, filename=str(dump.resolve()))
+    data = dump.read_bytes()
+    primary = read_slot(data[:0x40000])
+    backup = read_slot(data[0x40000:])
+    if primary != backup or any(marker not in backup for marker in (
+            b"RMX618_MIRROR: two OEM console slots enabled", b"rmx618-init: pid=1",
+            b"rmx618-init: release=" + release.encode(), b"rmx618-init: stage=idle")):
+        raise ValueError("OEM console copies differ or lack diagnostic markers")
+    return {"identical": True, "bytes_per_log": len(backup),
+            "log_sha256": hashlib.sha256(backup).hexdigest(),
+            "snapshot_sha256": hashlib.sha256(data).hexdigest(),
+            "physical_reset_retention_tested": False}
 
 
 def main():
@@ -24,6 +71,7 @@ def main():
     parser.add_argument("--expected-release", default="6.18.33-android17-5-maybe-dirty-4k")
     parser.add_argument("--virt-dtb", type=Path, help="Synthetic QEMU virt device tree")
     parser.add_argument("--memory-mib", type=int, default=1024)
+    parser.add_argument("--check-oem-consoles", action="store_true")
     parser.add_argument("--require-kmsg-markers", action="store_true",
                         help="Require timestamped kernel log markers in addition to console output")
     options = parser.parse_args()
@@ -32,6 +80,7 @@ def main():
               "rmx2121_dtb_used": False, "storage_devices_attached": False,
               "network_devices_attached": False}
     process = None
+    qmp_dir = TemporaryDirectory(prefix="rmx-qmp-") if options.check_oem_consoles else None
     log_path = options.out / "console.log"
     try:
         if options.memory_mib <= 0:
@@ -58,6 +107,9 @@ def main():
         if options.virt_dtb:
             report["synthetic_virt_dtb_sha256"] = hashlib.sha256(options.virt_dtb.read_bytes()).hexdigest()
             command.extend(("-dtb", str(options.virt_dtb.resolve())))
+        if qmp_dir:
+            endpoint = Path(qmp_dir.name) / "monitor"
+            command.extend(("-qmp", f"unix:{endpoint},server=on,wait=off"))
         report["command"] = command
         report["required_timestamped_kmsg_markers"] = options.require_kmsg_markers
         prefix = r"\[\s*\d+\.\d+\] " if options.require_kmsg_markers else ""
@@ -77,6 +129,8 @@ def main():
                 if markers and found_at is None:
                     found_at = time.monotonic()
                 if found_at is not None and time.monotonic() - found_at >= 5:
+                    if qmp_dir:
+                        report["oem_consoles"] = verify_slots(endpoint, options.out, options.expected_release)
                     report["passed"] = True
                     break
                 time.sleep(0.5)
@@ -97,6 +151,8 @@ def main():
                 process.kill()
                 process.wait(timeout=5)
         report["qemu_exit_code_after_host_stop"] = process.returncode if process else None
+        if qmp_dir:
+            qmp_dir.cleanup()
         if log_path.exists():
             final_text = log_path.read_text(errors="replace")
             if re.search(r"Kernel panic|Oops:|BUG:|Unable to handle kernel", final_text):

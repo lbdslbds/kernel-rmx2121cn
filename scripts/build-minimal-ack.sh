@@ -146,6 +146,9 @@ if [[ -n "$layout" ]]; then
   python3 "$layout_installer" --source "$source_dir" --mode "$layout" \
     --model "$layout_model" --diagnostics "$diagnostics" --verify-only
   git -C "$source_dir" show HEAD:arch/arm64/kernel/setup.c > "$source_dir/arch/arm64/kernel/setup.c"
+  if [[ "${RMX_MIRROR_CONSOLE:-0}" == 1 ]]; then
+    git -C "$source_dir" show HEAD:fs/pstore/ram.c > "$source_dir/fs/pstore/ram.c"
+  fi
   rm "$source_dir/"arch/arm64/kernel/rmx2121-layout{,-data}.h
   if [[ "$layout" == phone-usb-probe ]]; then
     rm "$source_dir/arch/arm64/kernel/rmx2121-usb-power-readout.h"

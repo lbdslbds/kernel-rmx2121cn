@@ -182,6 +182,8 @@ static int __init rmx_add_console(void *fdt)
 {
 	/* Split the old no-map pstore node into three disjoint no-map ranges. */
 	fdt64_t cells[2];
+	const u64 bytes = RMX_LAYOUT_CONSOLE_BYTES * (1 + RMX_MIRROR_CONSOLE);
+	const u64 end = RMX_LAYOUT_CONSOLE_START + bytes;
 	int node, rm, result;
 
 	rm = fdt_path_offset(fdt, "/reserved-memory");
@@ -197,12 +199,12 @@ static int __init rmx_add_console(void *fdt)
 	if (result)
 		return result;
 
-	node = fdt_add_subnode(fdt, rm, "pstore-tail@4d09f000");
+	node = fdt_add_subnode(fdt, rm, RMX_MIRROR_CONSOLE ?
+			       "pstore-tail@4d0df000" : "pstore-tail@4d09f000");
 	if (node < 0)
 		return node;
-	cells[0] = cpu_to_fdt64(RMX_LAYOUT_CONSOLE_START + RMX_LAYOUT_CONSOLE_BYTES);
-	cells[1] = cpu_to_fdt64(RMX_LAYOUT_PSTORE_START + RMX_LAYOUT_PSTORE_BYTES -
-				 (RMX_LAYOUT_CONSOLE_START + RMX_LAYOUT_CONSOLE_BYTES));
+	cells[0] = cpu_to_fdt64(end);
+	cells[1] = cpu_to_fdt64(RMX_LAYOUT_PSTORE_START + RMX_LAYOUT_PSTORE_BYTES - end);
 	result = fdt_setprop(fdt, node, "no-map", NULL, 0);
 	if (!result)
 		result = fdt_setprop(fdt, node, "reg", cells, sizeof(cells));
@@ -213,7 +215,7 @@ static int __init rmx_add_console(void *fdt)
 	if (node < 0)
 		return node;
 	cells[0] = cpu_to_fdt64(RMX_LAYOUT_CONSOLE_START);
-	cells[1] = cpu_to_fdt64(RMX_LAYOUT_CONSOLE_BYTES);
+	cells[1] = cpu_to_fdt64(bytes);
 	result = fdt_setprop(fdt, node, "no-map", NULL, 0);
 	if (!result)
 		result = fdt_setprop(fdt, node, "reg", cells, sizeof(cells));
@@ -221,6 +223,8 @@ static int __init rmx_add_console(void *fdt)
 		result = fdt_setprop_string(fdt, node, "compatible", "ramoops");
 	if (!result)
 		result = fdt_setprop_u32(fdt, node, "console-size", RMX_LAYOUT_CONSOLE_BYTES);
+	if (!result && RMX_MIRROR_CONSOLE)
+		result = fdt_setprop(fdt, node, "realme,mirror-oem-console", NULL, 0);
 	return result;
 }
 

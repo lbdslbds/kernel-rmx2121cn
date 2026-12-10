@@ -105,6 +105,7 @@ def main():
     manifest = load(args.manifest)
     model = load(args.model)
     image_sha = manifest["files"]["Image"]["sha256"]
+    mirror = manifest.get("measured_fdt_layout", {}).get("mirror_oem_console", False)
     if args.apply_measured_layout:
         file_hash = sha256(args.model.read_bytes()).hexdigest()
         require(manifest["measured_fdt_layout"]["mode"] == "qemu" and
@@ -171,13 +172,14 @@ def main():
             if mode == "transformed":
                 original = expected[RESERVED + "/mblock-16-pstore"]
                 [(pstore_start, pstore_end)] = intervals(original["reg"])
-                console_start, console_end = 0x4d05f000, 0x4d09f000
+                console_start = 0x4d05f000
+                console_end = 0x4d0df000 if mirror else 0x4d09f000
                 require(pstore_start < console_start < console_end < pstore_end,
                         "console is outside the original pstore reservation")
                 original["reg"] = struct.pack(">QQ", pstore_start, console_start - pstore_start)
                 expected[RESERVED + "/ramoops@4d05f000"] = {
                     "reg": struct.pack(">QQ", console_start, console_end - console_start), "no-map": b""}
-                expected[RESERVED + "/pstore-tail@4d09f000"] = {
+                expected[RESERVED + f"/pstore-tail@{console_end:x}"] = {
                     "reg": struct.pack(">QQ", console_end, pstore_end - console_end), "no-map": b""}
             source, binary = scratch / (mode + ".dts"), scratch / (mode + ".dtb")
             source.write_text(dts(nodes), encoding="ascii")
@@ -198,7 +200,7 @@ def main():
                             "--expected-kernel-sha256", boot_sha,
                             "--expected-release", manifest["kernel_release"],
                             "--virt-dtb", str(binary), "--memory-mib", str(memory_mib),
-                            "--require-kmsg-markers"], check=True)
+                            "--require-kmsg-markers", *(["--check-oem-consoles"] if mirror else [])], check=True)
             verification = load(run_out / "verification.json")
             require(verification["passed"] and verification["synthetic_virt_dtb_sha256"] ==
                     sha256(binary.read_bytes()).hexdigest(), f"{mode} QEMU verification differs")
@@ -214,6 +216,8 @@ def main():
                              "console_sha256": verification["console_sha256"],
                              "idle_observation_seconds_reported": verification["idle_observation_seconds"],
                              "timestamped_kmsg_markers_required": verification["required_timestamped_kmsg_markers"]}
+            if mirror:
+                results[mode]["oem_consoles"] = verification["oem_consoles"]
 
     if args.apply_measured_layout:
         report = {"schema_version": 1, "passed": True, "kernel_sha256": image_sha,
