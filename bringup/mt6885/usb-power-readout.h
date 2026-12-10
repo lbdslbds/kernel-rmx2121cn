@@ -56,7 +56,8 @@ static void __init rmx_usb_port_readout(void)
 		id, sub, cap, reset, dev, dev_rst);
 	pr_info("rmx-usb-port: sts1=%#x sts2=%#x otg=%#x u2=%#x\n",
 		sts1, sts2, otg, u2);
-	if (!id || id == ~0U || sts1 == ~0U || sts2 == ~0U)
+	/* The shipping mtu3_phone driver reads this exact IP revision. */
+	if (id != 0x20180724 || sts1 == ~0U || sts2 == ~0U)
 		return;
 
 	/* Port 0 has USB2 common registers at +0x300 and PHYA at +0xb00. */
