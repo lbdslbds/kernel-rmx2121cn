@@ -43,7 +43,15 @@
     "retained_console_sha256": "7c53a88de6dd7a8958d841c5ae13aec7c1aa9cda3309b099a7f23bf03b4a7d9a",
     "host_and_recovery_hashes_match": true,
     "headless_log_contains_first_ten_init_messages": true,
-    "idle_marker_analysis": "The eleventh /dev/kmsg write exceeded the default five-second, ten-message burst. The first QEMU test demonstrated exactly the same cutoff in kernel records, while the separate PL011 console still accepted the idle marker."
+    "idle_marker_analysis": "The eleventh /dev/kmsg write exceeded the default five-second, ten-message burst. The first QEMU test demonstrated exactly the same cutoff in kernel records, while the separate PL011 console still accepted the idle marker.",
+    "idle_marker_fix_qemu": {
+      "actions_run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48526822852",
+      "commit": "6803ad4cae6e733f957fa799f0cf5797742a2a95",
+      "required_kernel_timestamp": true,
+      "idle_observation_seconds": 5,
+      "console_sha256": "1456c00a0249e0c0906f3ad464d41d727b6b6e435454c1d7b0193202d93994c0",
+      "phone_retested_with_fix": false
+    }
   },
   "restore": {
     "return_path": "Hardware button reset to Fastboot, then original recovery",

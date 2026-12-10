@@ -14,7 +14,7 @@ QEMU 的 CPU、GIC 和 UART 来自 `virt`，内存范围和保留区来自设备
 
 设备树适配器在 6.18 扫描设备树前核对 43 个保留内存节点的相关属性，将 12 个动态请求固定到实测地址，保留完整 848 MiB 的 ZMC，暂缓移植 4.14 的释放逻辑。适配器在内核内操作 FDT 副本。它将原 pstore 整段分成三个连续保留区，其中 `0x4d05f000–0x4d09f000` 用于 ramoops console。QEMU 作业核对转换后的 44 个启用区域、PID 1 和 ramoops 注册。真机版另行编译，检查实测的 FDT 地址、内存范围和 initrd 位置。[2026-12-10 的 Actions 与离线核验](../../reports/boot-memory-qemu-20261210.json)
 
-同日首次真机诊断成功进入 PID 1。44 个启用区域的范围和 `no-map` 标志均与 QEMU 对得上。原 recovery 通过 `console-ramoops` 取回 6.18 的启动版本、8 核启动记录和 PID 1 记录。首轮保存到 PID 1 的第 10 条消息，缺少最后的等待标记。短时诊断结束后原 Android 已恢复正常启动。[6.18 真机报告](../../reports/device-ack618-20261210.json)
+同日首次真机诊断成功进入 PID 1。44 个启用区域的范围和 `no-map` 标志均与 QEMU 对得上。原 recovery 通过 `console-ramoops` 取回 6.18 的启动版本、8 核启动记录和 PID 1 记录。首轮在 `/dev/kmsg` 的第 10 条消息处触发限速，最后的等待标记未保存。修正后 QEMU 已验证这条标记进入带时间戳的内核日志。短时诊断结束后原 Android 已恢复正常启动。[6.18 真机报告](../../reports/device-ack618-20261210.json) · [日志回归](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48526822852)
 
 ## 复现 4.14 探针
 
