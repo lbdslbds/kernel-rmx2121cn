@@ -24,6 +24,8 @@ def main():
     parser.add_argument("--expected-release", default="6.18.33-android17-5-maybe-dirty-4k")
     parser.add_argument("--virt-dtb", type=Path, help="Synthetic QEMU virt device tree")
     parser.add_argument("--memory-mib", type=int, default=1024)
+    parser.add_argument("--require-kmsg-markers", action="store_true",
+                        help="Require timestamped kernel log markers in addition to console output")
     options = parser.parse_args()
     options.out.mkdir(parents=True, exist_ok=True)
     report = {"passed": False, "platform": "QEMU virt only", "phone_boot_tested": False,
@@ -57,20 +59,22 @@ def main():
             report["synthetic_virt_dtb_sha256"] = hashlib.sha256(options.virt_dtb.read_bytes()).hexdigest()
             command.extend(("-dtb", str(options.virt_dtb.resolve())))
         report["command"] = command
+        report["required_timestamped_kmsg_markers"] = options.require_kmsg_markers
+        prefix = r"\[\s*\d+\.\d+\] " if options.require_kmsg_markers else ""
+        expected_lines = [re.compile(prefix + re.escape("rmx618-init: " + marker) + r"(?:\r?\n)")
+                          for marker in (*MARKERS, "release=" + options.expected_release)]
         start = time.monotonic()
         found_at = None
         with log_path.open("wb") as log:
             process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
             while time.monotonic() - start < 180:
                 text = log_path.read_text(errors="replace")
-                markers = all(re.search(re.escape("rmx618-init: " + marker) + r"(?:\r?\n)", text)
-                              for marker in MARKERS)
-                version = re.search(re.escape("rmx618-init: release=" + options.expected_release) + r"(?:\r?\n)", text)
+                markers = all(pattern.search(text) for pattern in expected_lines)
                 if re.search(r"Kernel panic|Oops:|BUG:|Unable to handle kernel", text):
                     raise ValueError("kernel fault in console log")
                 if process.poll() is not None:
                     raise ValueError("QEMU exited before observation completed")
-                if markers and version and found_at is None:
+                if markers and found_at is None:
                     found_at = time.monotonic()
                 if found_at is not None and time.monotonic() - found_at >= 5:
                     report["passed"] = True

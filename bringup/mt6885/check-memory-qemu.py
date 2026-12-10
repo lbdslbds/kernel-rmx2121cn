@@ -197,7 +197,8 @@ def main():
                             "--kernel", str(kernel), "--initrd", str(args.initrd), "--out", str(run_out),
                             "--expected-kernel-sha256", boot_sha,
                             "--expected-release", manifest["kernel_release"],
-                            "--virt-dtb", str(binary), "--memory-mib", str(memory_mib)], check=True)
+                            "--virt-dtb", str(binary), "--memory-mib", str(memory_mib),
+                            "--require-kmsg-markers"], check=True)
             verification = load(run_out / "verification.json")
             require(verification["passed"] and verification["synthetic_virt_dtb_sha256"] ==
                     sha256(binary.read_bytes()).hexdigest(), f"{mode} QEMU verification differs")
@@ -211,7 +212,8 @@ def main():
                              "boot_image_sha256": boot_sha,
                              "synthetic_virt_dtb_sha256": verification["synthetic_virt_dtb_sha256"],
                              "console_sha256": verification["console_sha256"],
-                             "idle_observation_seconds_reported": verification["idle_observation_seconds"]}
+                             "idle_observation_seconds_reported": verification["idle_observation_seconds"],
+                             "timestamped_kmsg_markers_required": verification["required_timestamped_kmsg_markers"]}
 
     if args.apply_measured_layout:
         report = {"schema_version": 1, "passed": True, "kernel_sha256": image_sha,

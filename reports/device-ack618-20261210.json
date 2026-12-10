@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "device": "RMX2121CN",
+  "project": "20601",
+  "actions_run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48523130616",
+  "build_definitions_commit": "6b1fd0dd11b922bd0e9b28658b6ce1b4c20970eb",
+  "kernel_release": "6.18.33-rmx2121-layout-phone",
+  "ack_image_sha256": "198783ed3a8b03e8cdc51a53ce89ec5bce5e99c8c926c11853e6bd16552af9e8",
+  "padded_diagnostic_boot_sha256": "8954d18d8415982d301b06b614f573d093d139a6aa263f9c5b3c3d9c4642406c",
+  "boot_v2": {
+    "original_base_dt_table_retained": true,
+    "original_base_dt_table_sha256": "11c7a94d35c97a9c6c69c4462c87e3e5195520c46747f36137f2cfc8152695ae",
+    "original_dtbo_partition_retained": true,
+    "overlay_index_measured_on_oem_baseline": 5,
+    "relocation_and_fdt_checks_reached_kernel": true,
+    "configured_legacy_load": "0x40080000",
+    "configured_relocated_image": "0x40000000",
+    "configured_fdt_handoff": "0x4bc80000"
+  },
+  "device_observations": {
+    "measured_layout_applied": true,
+    "fixed_dynamic_ram_addresses_match_oem_measurements": 12,
+    "qemu_matching_reservations": 44,
+    "no_map_reservations": 38,
+    "cpu_count_after_smp_bringup": 8,
+    "psci_firmware": "1.1",
+    "gicv3_spis": 832,
+    "architected_timer_mhz": 13.0,
+    "diagnostic_pid1_reached": true,
+    "diagnostic_pid1_uptime_seconds": 0.083479,
+    "diagnostic_proc_and_sysfs_mounted": true,
+    "diagnostic_uname_release_and_machine_logged": true,
+    "diagnostic_idle_marker_observed": false,
+    "console_log_fault_signatures_found": [],
+    "console_log_last_uptime_seconds": 0.083629
+  },
+  "ramoops": {
+    "address": "0x4d05f000",
+    "size_bytes": 262144,
+    "original_recovery_read_new_console": true,
+    "retained_console_bytes": 16992,
+    "retained_console_sha256": "7c53a88de6dd7a8958d841c5ae13aec7c1aa9cda3309b099a7f23bf03b4a7d9a",
+    "host_and_recovery_hashes_match": true,
+    "headless_log_contains_first_ten_init_messages": true,
+    "idle_marker_analysis": "The eleventh /dev/kmsg write exceeded the default five-second, ten-message burst. The first QEMU test demonstrated exactly the same cutoff in kernel records, while the separate PL011 console still accepted the idle marker."
+  },
+  "restore": {
+    "return_path": "Hardware button reset to Fastboot, then original recovery",
+    "only_written_partition": "boot",
+    "original_boot_full_readback_sha256": "72a42c948b0d570ccdc009fdacc50523e8766dedc251270c44c96233a633e7d2",
+    "dtbo_vbmeta_and_recovery_readbacks_match_original": true,
+    "original_android": "17",
+    "original_kernel": "4.14.186+",
+    "original_android_boot_completed": true,
+    "boot_completed_verified_utc": "2026-12-10T10:34:53.046868+00:00"
+  },
+  "scope": "One short physical diagnostic boot with static RAM-only userspace. Android userspace, normal Android boot under 6.18, UFS, USB, networking, peripherals and long-run behavior require additional porting and tests."
+}

@@ -4,7 +4,7 @@
 
 ## 已完成的验证
 
-2026-12-10，ACK 6.18.33 的设备树适配版在 QEMU 搬移后进入 PID 1，注册 ramoops，44 个保留内存区全部通过区间检查。同轮编译了真机诊断版，并用原 boot v2 模板完成本地封装。[云端和离线报告](reports/boot-memory-qemu-20261210.json)
+2026-12-10，**ACK 6.18.33 首次在 RMX2121CN 启动至诊断 PID 1**。8 个 CPU 启动，12 个动态保留区与 4.14 实测地址一致，44 个启用区域与 QEMU 的范围和 `no-map` 标志一致。原 recovery 成功取回 ramoops。测试后原 boot 完整读回一致，Android 17 正常开机。6.18 的 Android 启动和外设驱动是后续工作。[真机报告](reports/device-ack618-20261210.json) · [云端和离线报告](reports/boot-memory-qemu-20261210.json)
 
 2026-12-09，4.14 探针在 RMX2121CN 确认了 DTBO 第 5 项、LK 交付 FDT 的物理起址和 12 个动态保留内存的实际地址。探针结束后恢复原 boot，Android 17 正常启动。6.18 诊断适配沿用原基础 DT 表和 DTBO，以实测地址固定保留区。[真机报告](reports/boot-memory-device-20261209.json) · [接入说明](bringup/mt6885/BOOT_CONTRACT.md)
 

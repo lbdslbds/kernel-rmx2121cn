@@ -45,7 +45,7 @@ jobs:
             --kernel artifacts/minimal-ack/kernel/Image \
             --initrd artifacts/minimal-ack/initramfs/initramfs.cpio.gz \
             --expected-kernel-sha256 "$image_sha" --expected-release "$kernel_release" \
-            --out artifacts/minimal-ack/qemu
+            --require-kmsg-markers --out artifacts/minimal-ack/qemu
       - name: Upload experimental outputs and diagnostics - NOT for flashing
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

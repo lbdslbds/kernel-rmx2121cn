@@ -9,7 +9,7 @@
 typedef unsigned long usize;
 
 /* Linux v6.18 scripts/syscall.tbl, AArch64 LP64 ABI. */
-enum { NR_mount = 40, NR_openat = 56, NR_write = 64,
+enum { NR_mount = 40, NR_openat = 56, NR_close = 57, NR_write = 64,
        NR_nanosleep = 101, NR_uname = 160, NR_getpid = 172, NR_wait4 = 260 };
 enum { AT_FDCWD = -100, O_WRONLY = 1, O_NONBLOCK = 04000,
        O_CLOEXEC = 02000000, MS_NOSUID = 2, MS_NODEV = 4, MS_NOEXEC = 8 };
@@ -135,6 +135,11 @@ __attribute__((noreturn)) void init_main(void)
         uname_field("sysname", identity.sysname);
         uname_field("release", identity.release);
         uname_field("machine", identity.machine);
+    }
+    /* A fresh /dev/kmsg descriptor gives the final marker its own rate limit. */
+    if (kmsg_fd >= 0) {
+        call6(NR_close, kmsg_fd, 0, 0, 0, 0, 0);
+        kmsg_fd = call6(NR_openat, AT_FDCWD, (long)"/dev/kmsg", flags, 0, 0, 0);
     }
     emit("<6>rmx618-init: stage=idle; persistent-storage=untouched-by-init\n");
     for (;;) {

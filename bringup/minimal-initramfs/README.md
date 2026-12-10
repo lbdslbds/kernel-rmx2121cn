@@ -19,7 +19,11 @@ The archive has seven entries: `dev`, `proc`, `sys`, `dev/console` (character 5:
 `dev/kmsg` (character 1:11), `dev/null` (character 1:3) and `init`. When the kernel
 does not enable `CONFIG_DEVTMPFS`, its mount returns a negative error and init
 explicitly reports `devtmpfs=fallback-to-archive-character-nodes`. The previously
-opened console and kmsg descriptors continue to use those static nodes.
+opened console and kmsg descriptors continue to use those static nodes. Init
+reopens `/dev/kmsg` before the final idle marker so that it does not share the
+rate-limit budget for the ten earlier records. The bring-up workflow requires
+timestamped kernel records to cover the ramoops path independently of the
+interactive console.
 
 ## Build
 
