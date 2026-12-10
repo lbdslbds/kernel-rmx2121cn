@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "target": "RMX2121CN / 20601",
+  "dtbo_overlay_index": 5,
+  "normal_boot_fdt_sha256": "250fa5ea69489aeb673e4cf056e529ac4e4cbe97aab084324dfef3795e33b0e3",
+  "controller": {
+    "path": "/mtu3_0@11200000",
+    "compatible": "mediatek,mt6885-mtu3",
+    "mac": ["0x11201000", "0x3000"],
+    "ippc": ["0x11203e00", "0x100"],
+    "interrupt": ["GIC_SPI", 96, "level-high"],
+    "stock_udc_name": "musb-hdrc",
+    "stock_driver": "mtu3_phone",
+    "stock_device_link": "high-speed"
+  },
+  "infra_clock_gates": {
+    "path": "/infracfg_ao@10001000",
+    "base": "0x10001000",
+    "set_offset": "0xa4",
+    "clear_offset": "0xa8",
+    "status_offset": "0xac",
+    "active_low": true,
+    "sys_ck": {"oem_id": 54, "bit": 1, "parent": "axi_sel"},
+    "rel_clk": {"oem_id": 83, "bit": 31, "parent": "ssusb_xhci_sel"}
+  },
+  "phy": {
+    "path": "/usb0phy@11e40000",
+    "compatible": "mediatek,mt6885-phy",
+    "sif_base": "0x11e40000",
+    "v2_usb2_misc_offset": "0x0",
+    "v2_usb2_frequency_meter_offset": "0x100",
+    "v2_usb2_common_offset": "0x300",
+    "stock_usb3_pll_offset": "0x700",
+    "ack_baseline": "USB2 bank offsets match MediaTek T-PHY v2. USB3 in the ACK driver uses a different per-port base layout and needs separate verification."
+  },
+  "supplies_and_role": {
+    "vusb": {"pmic": "MT6359", "min_microvolt": 3000000, "max_microvolt": 3000000},
+    "va09": {"pmic": "MT6359", "min_microvolt": 800000, "max_microvolt": 1200000},
+    "vendor_role_provider": "/extcon_usb",
+    "board_type_c": "/i2c5@11F00000/usb_type_c@4e",
+    "vendor_controller_requires_both_supplies": true,
+    "stock_type_c_role_sequencing_requires_review": true
+  },
+  "pmic_wrapper": {
+    "path": "/pwrap@10026000",
+    "compatible": "mediatek,mt6885-pwrap",
+    "wacs2_init_done_offset": "0x94",
+    "wacs2_cmd_offset": "0xc20",
+    "wacs2_rdata_offset": "0xc24",
+    "wacs2_vldclr_offset": "0xc28",
+    "ack_mt6873_wacs2_cmd_offset": "0xc80",
+    "resolved": false
+  }
+}

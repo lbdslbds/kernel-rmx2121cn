@@ -202,10 +202,11 @@ int main(void)
     int iface = 0;
     check(ioctl(host, USBDEVFS_CLAIMINTERFACE, &iface) == 0, "claim-interface");
     wait_enabled(ep0);
-    int out_address = ioctl(out, FUNCTIONFS_ENDPOINT_REVMAP);
-    int in_address = ioctl(in, FUNCTIONFS_ENDPOINT_REVMAP);
-    check(out_address > 0 && !(out_address & USB_DIR_IN) && in_address > 0 &&
-          (in_address & USB_DIR_IN), "remap-endpoints");
+    struct usb_endpoint_descriptor out_desc = {0}, in_desc = {0};
+    check(ioctl(out, FUNCTIONFS_ENDPOINT_DESC, &out_desc) == 0, "describe-bulk-out");
+    check(ioctl(in, FUNCTIONFS_ENDPOINT_DESC, &in_desc) == 0, "describe-bulk-in");
+    check(usb_endpoint_xfer_bulk(&out_desc) && usb_endpoint_dir_out(&out_desc) &&
+          usb_endpoint_xfer_bulk(&in_desc) && usb_endpoint_dir_in(&in_desc), "endpoint-directions");
     pid_t child = fork();
     check(child >= 0, "fork-loopback");
     if (child == 0)
@@ -214,10 +215,10 @@ int main(void)
     unsigned char buffer[sizeof(ping)];
     memcpy(buffer, ping, sizeof(buffer));
     struct usbdevfs_bulktransfer transfer = {
-        .ep = out_address, .len = sizeof(buffer), .timeout = 3000, .data = buffer,
+        .ep = out_desc.bEndpointAddress, .len = sizeof(buffer), .timeout = 3000, .data = buffer,
     };
     check(ioctl(host, USBDEVFS_BULK, &transfer) == (int)sizeof(buffer), "host-bulk-out");
-    transfer.ep = in_address;
+    transfer.ep = in_desc.bEndpointAddress;
     check(ioctl(host, USBDEVFS_BULK, &transfer) == (int)sizeof(buffer), "host-bulk-in");
     for (size_t i = 0; i < sizeof(buffer); ++i)
         check(buffer[i] == (ping[i] ^ 0x5a), "bulk-payload");
