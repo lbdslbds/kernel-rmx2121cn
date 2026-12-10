@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "actions_run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48543978601",
+  "revision": "bf7202af46cdd0662fd34bc803758a88101d109a",
+  "kernel_release": "6.18.33-rmx2121-layout-phone-usb-probe",
+  "phone_kernel_image_sha256": "67d641a14375f676de51208fc8997f136fece199ebae97072bdaf87f8135fa99",
+  "phone_image_offline_verified": true,
+  "phone_boot_tested": false,
+  "physical_reset_retention_tested": false,
+  "qemu_console_bytes": 30738,
+  "qemu_console_sha256": "ee1e82673ce661f6854a818e19659713dc50a5d540bcb847a6f7cfd2824faa8e",
+  "qemu_console_slots_identical": true,
+  "qemu_ram_sha256": "6f93060ead8829883ad33cf27525334d796e2f5a1aac348521fa24d564800357",
+  "test": {
+    "passed": true,
+    "synthetic_only": true,
+    "encoder_sha256": "c44466c6f820bd89742a4fe90f0daa3941ba462c4a0b9c71040155bd0877036f",
+    "replay_matches_ci": true,
+    "slots": 2,
+    "copies_per_slot": 63,
+    "intact_after_injection": 0,
+    "registers_verified": 19
+  },
+  "interpretation": "The phone and QEMU builds use the same snapshot encoder. Each QEMU slot contained 63 copies of a single synthetic sample. After corrupting every copy and rotating across a record boundary, bit voting and CRC32 recovered all 19 expected register values from each slot separately. Local replay reproduced the Actions result. This test cannot predict RAM retention across a phone reset."
+}

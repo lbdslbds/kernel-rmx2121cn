@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "device": "RMX2121CN",
+  "actions_run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48542064234",
+  "revision": "6f098e8a8a92102f1489a97dab319f09db0a1ff4",
+  "kernel_release": "6.18.33-rmx2121-layout-phone-usb-probe",
+  "kernel_image_sha256": "b07a4748b6a57108bc60b4a63e5a1928449ffa1e87135f4248f7af82ff1081fa",
+  "partition_sha256": "d3b51c6a6f4f8586e83c3079ee7734e20587d4135e79d84d3b3fd802c599eb57",
+  "boot_readback_verified": true,
+  "qemu": {
+    "identical_console_slots": true,
+    "bytes_per_slot_log": 17271,
+    "log_sha256": "39b47c8bbd2bc06ac74c19c4a484c251a9e88bf7a32741cc1ce57c08d0b9b077",
+    "physical_reset_retention_tested": false
+  },
+  "phone": {
+    "outcome": "partial",
+    "exported_primary": true,
+    "exported_secondary": false,
+    "independent_captures_match": true,
+    "differs_from_preboot_baseline": true,
+    "console_bytes": 18003,
+    "console_sha256": "9a28be47dac4f6d876ea17d1d8b9e34060e4ae333166b4520876afab6f537d15",
+    "nul_bytes": 94,
+    "high_bit_bytes": 26,
+    "invalid_header": {
+      "size": 50123,
+      "start": 58363,
+      "slot": null
+    },
+    "phy_sampling_marker": true,
+    "device_mac_sampling_marker": true,
+    "post_read_output_present": true,
+    "diagnostic_init_uname_and_release_present": true,
+    "diagnostic_idle_confirmed": null,
+    "validated_port_registers": null,
+    "usb_enumeration_tested": false,
+    "interpretation": "Repeated reads agree on damaged bytes. Surviving probe and init markers support progress through the MAC read path into diagnostic userspace. The invalid header warning does not identify the slot. No register values or endpoint counts can be verified from this capture. The phone diagnostic has no USB stack or block storage."
+  },
+  "restore": {
+    "original_boot_dtbo_vbmeta_recovery_hashes_match": true,
+    "android": "17",
+    "kernel": "4.14.186+",
+    "boot_completed": true,
+    "verified_utc": "2026-12-10T12:15:49.091965+00:00"
+  }
+}

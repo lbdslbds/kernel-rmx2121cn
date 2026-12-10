@@ -4,6 +4,8 @@
 
 ## 已完成的验证
 
+2026-12-10，双控制台版在真机留下了 USB PHY、设备端 MAC 采样和诊断 `/init` 标记。原 recovery 只导出一份受损日志，端口寄存器值仍待核实。原 boot、dtbo、vbmeta 和 recovery 回读与测试前一致，原 Android 17 已完成启动。下一次真机测试将用带 CRC32 的重复记录核对端口状态。[双控制台实测](reports/device-usb-mirror-20261210.json) · [日志恢复方法](bringup/usb-gadget/README.md)
+
 2026-12-10，**ACK 6.18.33 首次在 RMX2121CN 启动至诊断 PID 1**。8 个 CPU 启动，12 个动态保留区与 4.14 实测地址一致，44 个启用区域与 QEMU 的范围和 `no-map` 标志一致。原 recovery 成功取回 ramoops。测试后原 boot 完整读回一致，Android 17 正常开机。6.18 的 Android 启动和外设驱动是后续工作。[真机报告](reports/device-ack618-20261210.json) · [云端和离线报告](reports/boot-memory-qemu-20261210.json)
 
 6.18 真机已通过 PMIF v3 通信自检，识别到 MT6359P。两路 USB 时钟和 PMIC AP 时钟已开启，VUSB、VA09 的使能监视位均为 1。测试后已恢复原 boot，Android 17 正常开机。QEMU 已通过 USB 2.0 高速枚举及 FunctionFS 双向传输，真机枚举和 ADB 仍待验证。[PMIF 真机报告](reports/device-pmif-20261210.json) · [USB 适配记录](bringup/usb-gadget/README.md) · [云端 USB 回归](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48530987403)

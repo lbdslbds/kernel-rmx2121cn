@@ -4,6 +4,8 @@
 
 2026-12-10 的云端运行通过 480 Mbit/s 枚举与 FunctionFS 双向传输。首次测试的端点反查失败，后续采用 `FUNCTIONFS_ENDPOINT_DESC` 获取配置后的端点地址。成功运行的控制台 SHA-256 为 `c7bdd23a4e135e1facf9b221ef1f2762549e472767b3ec350ad8880470131075`。[QEMU 通过记录](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48530987403)
 
+最新[驱动编译和回环报告](../../reports/usb-drivers-qemu-20261210.json)核对了 `mtu3_probe`、`mtk_tphy_probe` 两个入口。MTU3 只编入设备端模式。QEMU 仍使用 `dummy_udc.0`，完成 480 Mbit/s 枚举和双向传输。真机探针与该回环内核分别编译。
+
 ## RMX2121CN 板级依据
 
 实机 4.14 的 `musb-hdrc` 由 `mtu3_phone` 注册，设备端进入 high-speed。ACK 的 MTU3 gadget 模式可用于后续 USB 2.0 诊断。原厂 MAC 区间和 IPPC 可对应到 ACK 的同名资源，USB2 PHY 的三个寄存器区也与 T-PHY v2 对应。[真机硬件字段](mt6885-device.json)
@@ -18,6 +20,24 @@
 
 更正寄存器后，真机返回 PMIF 初始化值 `1`、SWINF2 状态 `0x8441`、自检值 `0x5aa5` 和 MT6359P 芯片号 `0x5930`。VUSB 两个软件使能位、VA09 软件使能位和两路监视位均为 1。VA09 选择值 2 对应 ACK 表中的标称 0.8 V。8 个 CPU 上线，44 个保留区逐项匹配，PID 1 进入等待。测试结束后原系统已恢复。[实测报告](../../reports/device-pmif-20261210.json) · [云端编译](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48537175385)
 
-后续版本还会核对控制器和 PHY 的设备树资源、端口引用、时钟和电源监视位。读取 IPPC 后，只有硬件 ID 与原系统记录一致才读取 PHY。设备端 MAC 另需满足时钟、复位、供电和端口方向条件。该探针不更改 USB 控制寄存器。
+## 端口探针和日志恢复
+
+端口探针核对控制器和 PHY 的设备树资源、端口引用、时钟和电源监视位。读取 IPPC 后，只有硬件 ID 与原系统记录一致才读取 PHY。设备端 MAC 另需满足时钟、复位、供电和端口方向条件。该探针不更改 USB 控制寄存器。
+
+前两次端口测试未取回可判读的日志。[测试记录](../../reports/device-usb-port-20261210.json) · [双控制台布局](../mt6885/RAMOOPS.md)
+
+用 `python3 bringup/usb-gadget/decode_port.py <console文件>` 解析单次快照。解析器会拒绝重复或缺失的字段，并检查是否按端口方向、复位和时钟状态跳过了 MAC。寄存器快照不证明主机已枚举。
+
+[双控制台测试](../../reports/device-usb-mirror-20261210.json)取回一份受损日志。可辨认的片段包括 PHY 和设备端 MAC 采样标记、读取后的输出，以及诊断程序取得的 6.18.33 版本。无法据此确定寄存器值、端点数量或最后的等待状态。原 Android 17 已恢复。
+
+后续版本只采样一次，将同一组数据错开位置写入 63 次，每条带 CRC32。在仓库根目录对每份原始控制台文件单独运行下列命令。
+
+```sh
+python3 bringup/usb-gadget/recover_snapshot.py console-ramoops
+```
+
+先核对本轮镜像、启动标记和采集前基线。工具会跨环形边界查找记录，检查完整副本，并在可识别副本达到三份时尝试按位多数表决。只有唯一通过 CRC 和字段检查的结果才可接受。若两份控制台的有效寄存器值不同，仍需重新核实。没有导出文件、记录全部丢失或旧版没有写入校验记录时，工具无法恢复数值。
+
+[GitHub Actions 纠错测试](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48543978601)使用与手机版本相同的编码代码，在 QEMU 写入已知样本。测试在每份记录的前缀和数据中翻转多个位，再从一条记录中间切开并旋转日志。两块缓冲区各有 63 份受损记录，均独立恢复了 19 个预期数值。可对下载的内存文件运行 `python3 bringup/usb-gadget/recover_snapshot.py --verify-qemu qemu-oem-consoles.bin` 复核。[模拟结果](../../reports/usb-snapshot-qemu-20261210.json)仅覆盖这组损坏条件。新版尚未在手机上测试。
 
 可用 USB 设备控制器建立后，使用 FunctionFS 运行有明确主机密钥授权的诊断 ADB。设备节点和授权配置放在临时 initramfs，避免挂载 userdata。首轮验收关注设备枚举和诊断连接，Android 启动与 UFS 留给后续阶段。

@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "device": "RMX2121CN",
+  "actions_run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48539219594",
+  "revision": "c5d5fc21cb575fb84154e9d3d5657fcae8c5eb15",
+  "image_sha256": "46df1c8a108509325082e4b0091164bea1e534c9906461b6fd2b720c331730a3",
+  "partition_sha256": "cb8da189c6d8c5b3732689e248aa6228dca3665eca57b72984af059fa2d33d69",
+  "boot_readback_verified": true,
+  "attempts": [
+    {
+      "buffer_size": 33993,
+      "buffer_start": 58585
+    },
+    {
+      "buffer_size": 33677,
+      "buffer_start": 58301
+    }
+  ],
+  "pstore_mounted": true,
+  "retained_console_files": 0,
+  "diagnostic_pid1": null,
+  "controller_state": null,
+  "usb_enumeration_tested": false,
+  "interpretation": "Recovery reported an invalid persistent RAM header on each return. In both messages start exceeded size. The messages do not name the affected zone. No console or alternate probe markers were recovered. The boot stage and reason for log loss are unknown.",
+  "restore": {
+    "original_partition_hashes_match": true,
+    "android": "17",
+    "kernel": "4.14.186+",
+    "boot_completed": true,
+    "verified_utc": "2026-12-10T12:02:30.046122+00:00"
+  }
+}
