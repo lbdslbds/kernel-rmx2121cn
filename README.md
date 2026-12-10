@@ -4,7 +4,7 @@
 
 ## 已完成的验证
 
-2026-12-10，双控制台版在真机留下了 USB PHY、设备端 MAC 采样和诊断 `/init` 标记。原 recovery 只导出一份受损日志，端口寄存器值仍待核实。原 boot、dtbo、vbmeta 和 recovery 回读与测试前一致，原 Android 17 已完成启动。下一次真机测试将用带 CRC32 的重复记录核对端口状态。[双控制台实测](reports/device-usb-mirror-20261210.json) · [日志恢复方法](bringup/usb-gadget/README.md)
+2026-12-10，**首次从真机恢复完整的 USB 端口快照**。调整双控制台布局后，原 recovery 导出一份 240 KiB 日志。63 份记录均有损坏，按位表决恢复的 19 个寄存器值通过 CRC32 和独立复核。MTU3 报告收发端点各 8 个。采样时 PHY 强制挂起，设备软连接关闭。后续需接入 USB2 PHY 与设备端驱动，验证主机枚举。测试后原 boot、dtbo、vbmeta 和 recovery 回读均匹配，原 Android 17 已完成启动。[真机实测](reports/device-usb-pad-20261210.json) · [日志恢复与驱动接入](bringup/usb-gadget/README.md)
 
 2026-12-10，**ACK 6.18.33 首次在 RMX2121CN 启动至诊断 PID 1**。8 个 CPU 启动，12 个动态保留区与 4.14 实测地址一致，44 个启用区域与 QEMU 的范围和 `no-map` 标志一致。原 recovery 成功取回 ramoops。测试后原 boot 完整读回一致，Android 17 正常开机。6.18 的 Android 启动和外设驱动是后续工作。[真机报告](reports/device-ack618-20261210.json) · [云端和离线报告](reports/boot-memory-qemu-20261210.json)
 

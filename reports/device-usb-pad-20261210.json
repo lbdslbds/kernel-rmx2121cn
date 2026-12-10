@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "device": "RMX2121CN",
+  "actions_run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48546558712",
+  "revision": "ef6686af79509297b88884f8a91117e789deffd6",
+  "release": "6.18.33-rmx2121-layout-phone-usb-probe",
+  "boot_readback_verified": true,
+  "qemu": {
+    "header_cases_per_slot": [
+      36,
+      36
+    ],
+    "synthetic_only": true,
+    "local_replay_matches_ci": true
+  },
+  "phone": {
+    "capture_bytes": 245760,
+    "primary_exported": true,
+    "secondary_exported": false,
+    "invalid_header_slot_unknown": true,
+    "two_reads_identical": true,
+    "baseline_had_no_snapshot_frames": true,
+    "diagnostic_init_mount_proc_success_marker": true,
+    "intact_pid1_idle_marker": false,
+    "independent_crc_match": true,
+    "minimum_vote_margin": 45,
+    "snapshot": {
+      "console_sha256": "afbac0474ab3bd7f62d0dfc011d8bad5996ca77e1a35b55dd7f80399e5062969",
+      "registers": {
+        "acr1": "0xa44400",
+        "acr5": "0x40801000",
+        "acr6": "0x442",
+        "cap": "0x101",
+        "dev": "0x0",
+        "dev_rst": "0x0",
+        "devctl": "0x99",
+        "dtm0": "0x2be00d4",
+        "dtm1": "0x0",
+        "epinfo": "0x808",
+        "id": "0x20180724",
+        "otg": "0x16401640",
+        "phya1": "0x60000007",
+        "power": "0x60a1",
+        "reset": "0x10411020",
+        "sts1": "0x1003d0f",
+        "sts2": "0x1",
+        "sub": "0x10010000",
+        "u2": "0x48"
+      },
+      "port": {
+        "software_reset": false,
+        "device_reset": false,
+        "device_power_down": false,
+        "ip_asleep": false,
+        "sys125_reset_released": true,
+        "ref_reset_released": true,
+        "pll_stable": true,
+        "usb2_mac_reset_released": true,
+        "usb2_disabled": false,
+        "usb2_power_down": false,
+        "usb2_host_selected": false,
+        "otg_vbus_valid_bit": true
+      },
+      "phy": {
+        "vrt_ref": 4,
+        "term_ref": 4,
+        "hs_slew": 1,
+        "rev6": 0,
+        "bc11_switch": false,
+        "uart_mode": 0,
+        "force_suspendm": true,
+        "suspendm": false,
+        "force_vbus_valid": false,
+        "vbus_valid_setting": false,
+        "session_end_setting": false,
+        "avalid_setting": false,
+        "phya_vusb10_on": true
+      },
+      "mac_read_gate_passed": true,
+      "mac": {
+        "tx_endpoints": 8,
+        "rx_endpoints": 8,
+        "soft_connect": false,
+        "high_speed_enabled": true,
+        "session": true
+      },
+      "usb_enumeration_tested": false,
+      "recognized_copies": 63,
+      "intact_copies": 0,
+      "recovered_by_vote": true,
+      "crc32": "6e6be3f9"
+    }
+  },
+  "scope": "A single read-only sample was repeated 63 times. None of the individual copies passed CRC. The recovered values describe firmware handoff with the USB stack disabled. No host enumeration, ADB, or Android boot on ACK was tested. The damaged init text does not establish the final idle stage.",
+  "restore": {
+    "original_boot_dtbo_vbmeta_recovery_hashes_match": true,
+    "android": "17",
+    "kernel": "4.14.186+",
+    "boot_completed": true,
+    "verified_utc": "2026-12-10T12:42:49.452435+00:00"
+  }
+}

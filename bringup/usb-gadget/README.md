@@ -38,6 +38,24 @@ python3 bringup/usb-gadget/recover_snapshot.py console-ramoops
 
 先核对本轮镜像、启动标记和采集前基线。工具会跨环形边界查找记录，检查完整副本，并在可识别副本达到三份时尝试按位多数表决。只有唯一通过 CRC 和字段检查的结果才可接受。若两份控制台的有效寄存器值不同，仍需重新核实。没有导出文件、记录全部丢失或旧版没有写入校验记录时，工具无法恢复数值。
 
-[GitHub Actions 纠错测试](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48543978601)使用与手机版本相同的编码代码，在 QEMU 写入已知样本。测试在每份记录的前缀和数据中翻转多个位，再从一条记录中间切开并旋转日志。两块缓冲区各有 63 份受损记录，均独立恢复了 19 个预期数值。可对下载的内存文件运行 `python3 bringup/usb-gadget/recover_snapshot.py --verify-qemu qemu-oem-consoles.bin` 复核。[模拟结果](../../reports/usb-snapshot-qemu-20261210.json)仅覆盖这组损坏条件。新版尚未在手机上测试。
+[GitHub Actions 纠错测试](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48543978601)使用与手机版本相同的编码代码，在 QEMU 写入已知样本。测试在每份记录的前缀和数据中翻转多个位，再从一条记录中间切开并旋转日志。两块缓冲区各有 63 份受损记录，均独立恢复了 19 个预期数值。可对下载的内存文件运行 `python3 bringup/usb-gadget/recover_snapshot.py --verify-qemu qemu-oem-consoles.bin` 复核。[模拟结果](../../reports/usb-snapshot-qemu-20261210.json)仅覆盖这组损坏条件。
+
+## 真机恢复结果
+
+[第一次带 CRC 的测试](../../reports/device-usb-crc-20261210.json)没有导出日志。[调整日志头后的测试](../../reports/device-usb-pad-20261210.json)取回一份主日志。启动前基线没有快照。启动后两次读取一致，识别出同一次采样的 63 份副本，各自都未通过校验。按位表决后，最接近的一位仍有 54 票对 9 票。独立计算的 CRC32 同为 `6e6be3f9`。诊断程序挂载 proc 成功的标记完整，最后的等待标记已损坏。
+
+| 采样项 | 结果 | 接入意义 |
+| --- | --- | --- |
+| IPPC | ID `0x20180724`，PLL 稳定，USB2 MAC 复位已解除，端口未选择主机模式 | 能读取设备端寄存器 |
+| USB2 PHY | `FORCE_SUSPENDM=1`，`SUSPENDM=0`，BC1.1 开关关闭 | 交接时仍强制挂起，需核对初始化和唤醒顺序 |
+| 设备端 MAC | `EPINFO=0x808`，发送与接收各 8 个端点，高速使能，软连接关闭 | 枚举和实际速率仍需从主机侧验证 |
+
+固定 ACK 的 [T-PHY 驱动](https://android.googlesource.com/kernel/common/+/846dd6f9b6c61b6aa95e141455ce8f0ea44b29ef/drivers/phy/mediatek/phy-mtk-tphy.c)在 USB2 初始化时解除强制挂起，在上电时设置会话相关信号。下一步需对照原厂 MT6885 的电源、时钟和校准流程，再验证设备端中断、DMA 与枚举。本次探针没有启用 USB 协议栈。单次交接读数不能直接用作长期供电或 PHY 调参值。
+
+## 接入 ACK 设备端驱动前的地址检查
+
+原厂设备树把 256 字节的 IPPC 全部包含在 MAC 的 12 KiB 区间内，PHY 节点还重复列出 IPPC。原厂平台代码用 `devm_ioremap` 映射 IPPC。固定 ACK 的 [平台驱动](https://android.googlesource.com/kernel/common/+/846dd6f9b6c61b6aa95e141455ce8f0ea44b29ef/drivers/usb/mtu3/mtu3_plat.c)和[设备端驱动](https://android.googlesource.com/kernel/common/+/846dd6f9b6c61b6aa95e141455ce8f0ea44b29ef/drivers/usb/mtu3/mtu3_core.c)分别用 `devm_platform_ioremap_resource_byname` 申请 IPPC 和 MAC。直接复制原厂范围会产生资源冲突风险。
+
+在仓库根目录运行 `python3 bringup/usb-gadget/check_mtu3_resources.py running-device-tree.dtb` 可离线核对。候选方案将 MAC 限于 `[0x11201000, 0x11203e00)`，由控制器单独管理 `[0x11203e00, 0x11203f00)` 的 IPPC。末尾 256 字节暂不分配。该范围覆盖当前三处 MAC 探针读数。启用驱动前还需核对所有设备端访问、PHY 子节点、时钟和供电来源。原树缺少 ACK 请求的 `vusb33-supply` 描述。中断为高电平 SPI 96，原名 `ssusb_mac`，ACK 优先按 `device` 查找，也能回退到索引零。检查工具不修改设备树。
 
 可用 USB 设备控制器建立后，使用 FunctionFS 运行有明确主机密钥授权的诊断 ADB。设备节点和授权配置放在临时 initramfs，避免挂载 userdata。首轮验收关注设备枚举和诊断连接，Android 启动与 UFS 留给后续阶段。

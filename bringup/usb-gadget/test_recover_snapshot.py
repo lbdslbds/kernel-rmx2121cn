@@ -1,8 +1,10 @@
+import json
+from pathlib import Path
 import struct
 import unittest
 import zlib
 
-from recover_snapshot import PREFIX, recover, verify_qemu
+from recover_snapshot import KEYS, PREFIX, recover, verify_qemu
 
 
 def frame(value=0x12345678, *, skipped=False, stray_mac=False):
@@ -17,6 +19,27 @@ def frame(value=0x12345678, *, skipped=False, stray_mac=False):
 
 
 class Snapshot(unittest.TestCase):
+    def test_phone_summary_with_synthetic_damage(self):
+        # Rebuild only the payload from the published values. The original
+        # console and its actual bit errors stay on the device owner's host.
+        path = Path(__file__).resolve().parents[2] / "reports/device-usb-pad-20261210.json"
+        expected = json.loads(path.read_bytes())["phone"]["snapshot"]
+        values = [int(expected["mac_read_gate_passed"])]
+        values.extend(int(expected["registers"][key], 16) for key in KEYS[1:])
+        payload = "".join(f"{v:08x}" for v in values).encode()
+        self.assertEqual(f"{zlib.crc32(payload):08x}", expected["crc32"])
+        copies = []
+        for i in range(63):
+            row = bytearray(payload + expected["crc32"].encode())
+            for j in range(32):
+                row[(17 * i + 3 * j) % len(row)] ^= 1 << ((i + j) % 8)
+            copies.append(PREFIX + bytes(row) + b"\n")
+        data = b"".join(copies)
+        result = recover(data[53:] + data[:53])
+        for key in ("registers", "port", "phy", "mac", "crc32", "intact_copies",
+                    "recognized_copies", "recovered_by_vote", "usb_enumeration_tested"):
+            self.assertEqual(result[key], expected[key])
+
     def test_skipped_mac_across_ring_boundary(self):
         data = frame(skipped=True)
         result = recover(data[45:] + data[:45])
@@ -39,7 +62,6 @@ class Snapshot(unittest.TestCase):
             recover(frame(0) + b"".join(copies + copies))
 
     def test_qemu_and_damaged(self):
-        from pathlib import Path
         from tempfile import TemporaryDirectory
         data = frame() * 63
         slot = (struct.pack("<III", 0x43474244, len(data), len(data)) + data).ljust(0x40000, b"\0")

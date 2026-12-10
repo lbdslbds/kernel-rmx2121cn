@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "device": "RMX2121CN",
+  "actions_run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48543978601",
+  "revision": "bf7202af46cdd0662fd34bc803758a88101d109a",
+  "boot_readback_verified": true,
+  "pstore_mounted": true,
+  "captures": 2,
+  "exported_files": 0,
+  "invalid_headers": [
+    {
+      "size": 31462,
+      "start": 31468,
+      "slot": null
+    },
+    {
+      "size": 50304,
+      "start": 58544,
+      "slot": null
+    }
+  ],
+  "last_kmsg_snapshot_found": false,
+  "diagnostic_boot_stage": null,
+  "validated_registers": null,
+  "usb_enumeration_tested": false,
+  "interpretation": "No console reached the decoder. The two header warnings do not identify their slots. No conclusion about this boot stage or CRC recovery is possible.",
+  "restore": {
+    "original_partition_hashes_match": true,
+    "android": "17",
+    "kernel": "4.14.186+",
+    "boot_completed": true,
+    "verified_utc": "2026-12-10T12:30:32.802354+00:00"
+  }
+}
