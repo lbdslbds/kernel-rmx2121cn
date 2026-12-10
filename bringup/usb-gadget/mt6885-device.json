@@ -49,11 +49,18 @@
   "pmic_wrapper": {
     "path": "/pwrap@10026000",
     "compatible": "mediatek,mt6885-pwrap",
-    "wacs2_init_done_offset": "0x94",
-    "wacs2_cmd_offset": "0xc20",
-    "wacs2_rdata_offset": "0xc24",
-    "wacs2_vldclr_offset": "0xc28",
-    "ack_mt6873_wacs2_cmd_offset": "0xc80",
+    "stock_driver": "mt-pmic-pwrap",
+    "oem_source": "drivers/soc/mediatek/mtk-pmic-wrap.c",
+    "oem_source_sha256": "7e574a4a592cb6c9a4e2419e98343621771940f1023dcd131409d74d4b1fc755",
+    "protocol": "PMIF ARB v3, SWINF2",
+    "init_done_offset": "0x000",
+    "access_offset": "0xc80",
+    "read_data_offset": "0xc94",
+    "valid_clear_offset": "0xca4",
+    "status_offset": "0xca8",
+    "ready_bit": 15,
+    "fsm_bits": [3, 1],
+    "read_command": "16-bit byte address, bit 29 clear",
     "ap_infra_clock": {"oem_id": 3, "status_offset": "0x90", "bit": 1, "active_low": true},
     "resolved": false
   }
