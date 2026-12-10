@@ -40,6 +40,7 @@ def main():
     parser.add_argument("--cpu-policy", type=Path, required=True)
     parser.add_argument("--cpu-baseline", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--usb-gadget-lab", action="store_true")
     args = parser.parse_args()
     report = {"schema_version": 1, "passed": False, "errors": [],
               "not_for_flashing": True, "phone_boot_tested": False}
@@ -92,8 +93,17 @@ def main():
         modules = sorted(name for name, value in actual.items() if value == "m")
         if selected_platforms:
             report["errors"].append({"enabled_platform_families": selected_platforms})
-        if selected_mtk:
-            report["errors"].append({"enabled_mediatek_named_symbols": selected_mtk})
+        expected_mtk = ["CONFIG_PHY_MTK_TPHY"] if args.usb_gadget_lab else []
+        if selected_mtk != expected_mtk:
+            report["errors"].append({"expected_mediatek_named_symbols": expected_mtk,
+                                     "enabled_mediatek_named_symbols": selected_mtk})
+        if args.usb_gadget_lab:
+            required = ("USB_DUMMY_HCD", "USB_MTU3", "USB_MTU3_GADGET", "PHY_MTK_TPHY",
+                        "GENERIC_PHY", "USB_CONFIGFS_F_FS", "REGULATOR")
+            if any(actual.get("CONFIG_" + name) != "y" for name in required):
+                report["errors"].append("Incomplete USB lab driver selection")
+        elif any(actual.get("CONFIG_" + name, "n") != "n" for name in ("USB_MTU3", "COMPILE_TEST")):
+            report["errors"].append("MTU3 and cross-platform compile testing are confined to the USB lab")
         if modules:
             report["errors"].append({"module_valued_symbols": modules})
         report.update({

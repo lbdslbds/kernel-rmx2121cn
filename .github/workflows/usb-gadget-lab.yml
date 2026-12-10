@@ -26,7 +26,9 @@ jobs:
             bc bison build-essential ca-certificates clang flex git gzip \
             gcc-aarch64-linux-gnu libc6-dev-arm64-cross linux-libc-dev-arm64-cross \
             libelf-dev libssl-dev lld llvm python3 qemu-system-arm
-      - name: Build ACK with a virtual USB controller and FunctionFS
+      - name: Test snapshot decoding
+        run: python3 bringup/usb-gadget/test_decode_port.py
+      - name: Link gadget-only MTU3, T-PHY, a virtual USB controller and FunctionFS
         run: RMX_USB_GADGET_LAB=1 bash scripts/build-minimal-ack.sh
       - name: Enumerate and exchange a USB bulk payload
         run: |

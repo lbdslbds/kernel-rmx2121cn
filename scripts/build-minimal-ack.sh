@@ -79,7 +79,9 @@ git -C "$source_dir" status --porcelain > "$diagnostics/source-status-before.txt
 [[ ! -s "$diagnostics/source-status-before.txt" ]]
 python3 "$inputs/source-patches.py" --source "$source_dir" \
   --patches "$project_dir/patches/minimal-ack" --diagnostics "$diagnostics"
+verify_flags=()
 if [[ "$gadget_lab" == 1 ]]; then
+  verify_flags+=(--usb-gadget-lab)
   bash "$source_dir/scripts/kconfig/merge_config.sh" -m -O "$task_temp" \
     "$diagnostics/requested.config" "$project_dir/bringup/usb-gadget/lab.config"
   sed 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-rmx2121-usb-gadget-lab"/' \
@@ -123,7 +125,7 @@ cp "$build_dir/.config" "$diagnostics/final.config"
 python3 "$inputs/verify-config.py" --source "$source_dir" \
   --requested "$diagnostics/effective-requested.config" --config "$build_dir/.config" \
   --cpu-policy "$diagnostics/cpu-default-policy.json" --cpu-baseline "$diagnostics/cpu-baseline-defconfig.config" \
-  --output "$diagnostics/config-verification.json"
+  "${verify_flags[@]}" --output "$diagnostics/config-verification.json"
 diff -u "$diagnostics/allnoconfig.config" "$diagnostics/final.config" > "$diagnostics/olddefconfig.diff" || [[ $? -eq 1 ]]
 
 make "${make_args[@]}" -j"${JOBS:-4}" Image Image.gz
@@ -132,7 +134,7 @@ cmp "$build_dir/.config" "$diagnostics/final.config"
 python3 "$inputs/verify-config.py" --source "$source_dir" \
   --requested "$diagnostics/effective-requested.config" --config "$build_dir/.config" \
   --cpu-policy "$diagnostics/cpu-default-policy.json" --cpu-baseline "$diagnostics/cpu-baseline-defconfig.config" \
-  --output "$diagnostics/config-verification-after-build.json"
+  "${verify_flags[@]}" --output "$diagnostics/config-verification-after-build.json"
 cp "$build_dir/arch/arm64/boot/Image" "$kernel_outputs/Image"
 cp "$build_dir/arch/arm64/boot/Image.gz" "$kernel_outputs/Image.gz"
 cp "$build_dir/System.map" "$kernel_outputs/System.map"
