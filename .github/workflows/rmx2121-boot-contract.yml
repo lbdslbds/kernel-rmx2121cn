@@ -244,6 +244,10 @@ jobs:
           python3 bringup/mt6885/check-memory-qemu.py --kernel "$kernel/Image" \
             --manifest "$kernel/build-manifest.json" --initrd "$out/initramfs/initramfs.cpio.gz" \
             --model "$model" --relocation "$out/relocation" --apply-measured-layout --out "$out/qemu"
+          python3 bringup/usb-gadget/test_decode_port.py
+          python3 bringup/usb-gadget/test_recover_snapshot.py
+          python3 bringup/usb-gadget/recover_snapshot.py --verify-qemu \
+            "$out/qemu/transformed/qemu-oem-consoles.bin" > "$out/qemu/snapshot-recovery.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

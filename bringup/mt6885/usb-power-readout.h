@@ -35,6 +35,7 @@ static void __init rmx_usb_port_readout(void)
 {
 	void __iomem *ippc, *phy, *mac;
 	u32 reset, dev, sts1, sts2, u2, id, sub, cap, otg, dev_rst;
+	struct rmx_snapshot s = { };
 	const u32 clocks = BIT(10) | BIT(8) | BIT(0);
 
 	pr_info("rmx-usb-port: sampling IPPC\n");
@@ -59,15 +60,30 @@ static void __init rmx_usb_port_readout(void)
 	/* The shipping mtu3_phone driver reads this exact IP revision. */
 	if (id != 0x20180724 || sts1 == ~0U || sts2 == ~0U)
 		return;
+	s.id = id;
+	s.sub = sub;
+	s.cap = cap;
+	s.reset = reset;
+	s.dev = dev;
+	s.dev_rst = dev_rst;
+	s.sts1 = sts1;
+	s.sts2 = sts2;
+	s.otg = otg;
+	s.u2 = u2;
 
 	/* Port 0 has USB2 common registers at +0x300 and PHYA at +0xb00. */
 	pr_info("rmx-usb-port: sampling PHY\n");
 	phy = ioremap(0x11e40000, SZ_4K);
 	if (!phy)
 		return;
+	s.acr1 = readl(phy + 0x304);
+	s.acr5 = readl(phy + 0x314);
+	s.acr6 = readl(phy + 0x318);
+	s.dtm0 = readl(phy + 0x368);
+	s.dtm1 = readl(phy + 0x36c);
+	s.phya1 = readl(phy + 0xb04);
 	pr_info("rmx-usb-port: acr1=%#x acr5=%#x acr6=%#x dtm0=%#x dtm1=%#x phya1=%#x\n",
-		readl(phy + 0x304), readl(phy + 0x314), readl(phy + 0x318),
-		readl(phy + 0x368), readl(phy + 0x36c), readl(phy + 0xb04));
+		s.acr1, s.acr5, s.acr6, s.dtm0, s.dtm1, s.phya1);
 	iounmap(phy);
 
 	/* The device register bank may be inaccessible while asleep, in
@@ -76,15 +92,21 @@ static void __init rmx_usb_port_readout(void)
 	if (((reset | dev | dev_rst) & BIT(0)) || (u2 & GENMASK(2, 0)) ||
 	    (sts1 & BIT(30)) || (sts1 & clocks) != clocks || !(sts2 & BIT(0))) {
 		pr_info("rmx-usb-port: MAC skipped due to port, power or reset state\n");
+		rmx_log_snapshot(&s);
 		return;
 	}
 	pr_info("rmx-usb-port: sampling device MAC\n");
 	mac = ioremap(0x11201000, 0x2500);
 	if (!mac)
 		return;
+	s.epinfo = readl(mac + 0xc10);
+	s.power = readl(mac + 0x2404);
+	s.devctl = readl(mac + 0x240c);
+	s.mac_present = 1;
 	pr_info("rmx-usb-port: epinfo=%#x power=%#x devctl=%#x\n",
-		readl(mac + 0xc10), readl(mac + 0x2404), readl(mac + 0x240c));
+		s.epinfo, s.power, s.devctl);
 	iounmap(mac);
+	rmx_log_snapshot(&s);
 }
 
 static int __init rmx_pmif_wait(void __iomem *base, u32 expected)

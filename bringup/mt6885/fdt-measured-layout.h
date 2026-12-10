@@ -19,6 +19,9 @@ struct rmx_region {
 };
 
 #include "rmx2121-layout-data.h"
+#if RMX_LAYOUT_USB_POWER_PROBE || (RMX_LAYOUT_QEMU && RMX_MIRROR_CONSOLE)
+#include "rmx2121-usb-snapshot.h"
+#endif
 #if RMX_LAYOUT_USB_POWER_PROBE
 #include "rmx2121-usb-power-readout.h"
 #endif

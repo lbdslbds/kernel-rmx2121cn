@@ -153,6 +153,9 @@ if [[ -n "$layout" ]]; then
   if [[ "$layout" == phone-usb-probe ]]; then
     rm "$source_dir/arch/arm64/kernel/rmx2121-usb-power-readout.h"
   fi
+  if [[ "$layout" == phone-usb-probe || ( "$layout" == qemu && "${RMX_MIRROR_CONSOLE:-0}" == 1 ) ]]; then
+    rm "$source_dir/arch/arm64/kernel/rmx2121-usb-snapshot.h"
+  fi
 fi
 python3 "$inputs/source-patches.py" --source "$source_dir" \
   --patches "$project_dir/patches/minimal-ack" --diagnostics "$diagnostics" --verify-only

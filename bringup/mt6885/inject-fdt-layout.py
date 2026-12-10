@@ -34,6 +34,9 @@ def main():
             raise ValueError("Console duplication is confined to the diagnostic pair")
         inputs += (ram,)
     usb_readout = SETUP.with_name("rmx2121-usb-power-readout.h")
+    snapshot = SETUP.with_name("rmx2121-usb-snapshot.h")
+    if args.mode == "phone-usb-probe" or (args.mode == "qemu" and mirror):
+        inputs += (snapshot,)
     if args.mode == "phone-usb-probe":
         inputs += (usb_readout,)
 
@@ -74,6 +77,8 @@ def main():
 """.replace("LOG", LOG).rstrip("\n")
         (source / SETUP).write_text(new.replace(anchor, setup), encoding="utf-8")
         shutil.copyfile(HERE / "fdt-measured-layout.h", source / INPUTS[1])
+        if snapshot in inputs:
+            shutil.copyfile(HERE / "usb-snapshot.h", source / snapshot)
         if args.mode == "phone-usb-probe":
             shutil.copyfile(HERE / "usb-power-readout.h", source / usb_readout)
         subprocess.run([sys.executable, str(HERE / "fdt-measured-layout.py"),
