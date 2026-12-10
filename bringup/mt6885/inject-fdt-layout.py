@@ -45,7 +45,8 @@ def main():
     if device:
         device_header = SETUP.with_name("rmx2121-usb-device-fdt.h")
         drivers = tuple(Path("drivers/usb/mtu3", name) for name in ("mtu3_plat.c", "mtu3_core.c"))
-        inputs += (device_header, *drivers, Path("drivers/phy/mediatek/phy-mtk-tphy.c"))
+        drivers += (Path("drivers/phy/mediatek/phy-mtk-tphy.c"),)
+        inputs += (device_header, *drivers)
 
     def git(*command):
         return subprocess.check_output(["git", "-C", str(source), *command])
@@ -74,7 +75,7 @@ def main():
         if device:
             for path in drivers:
                 if (source / path).read_bytes() != git("show", "HEAD:" + path.as_posix()):
-                    raise ValueError("MTU3 input differs from the pinned checkout")
+                    raise ValueError("USB driver input differs from the pinned checkout")
             git("-c", "core.autocrlf=false", "apply", "--whitespace=error", str(HERE / "mtu3-device.patch"))
             shutil.copyfile(HERE / "usb-device-fdt.h", source / device_header)
             new = "#define RMX_USB_DEVICE 1\n" + new

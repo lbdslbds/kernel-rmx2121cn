@@ -60,6 +60,7 @@ static int __init rmx_device_tree_usb(void *fdt)
 
 	RMX_SET(n = fdt_add_subnode(fdt, 0, "rmx-tphy"));
 	RMX_STR("compatible", "mediatek,generic-tphy-v2");
+	RMX_FLAG("realme,cabled-device-session");
 	RMX_U32("#address-cells", 2);
 	RMX_U32("#size-cells", 2);
 	RMX_FLAG("ranges");

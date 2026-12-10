@@ -166,7 +166,7 @@ if [[ -n "$layout" ]]; then
     git -C "$source_dir" show HEAD:fs/pstore/ram.c > "$source_dir/fs/pstore/ram.c"
   fi
   if [[ "$device" == 1 ]]; then
-    for file in drivers/usb/mtu3/{mtu3_plat,mtu3_core}.c; do
+    for file in drivers/usb/mtu3/{mtu3_plat,mtu3_core}.c drivers/phy/mediatek/phy-mtk-tphy.c; do
       git -C "$source_dir" show "HEAD:$file" > "$source_dir/$file"
     done
     rm "$source_dir/arch/arm64/kernel/rmx2121-usb-device-fdt.h"

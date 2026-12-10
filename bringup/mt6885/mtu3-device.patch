@@ -19,7 +19,125 @@
  	ssusb = devm_kzalloc(dev, sizeof(*ssusb), GFP_KERNEL);
 --- a/drivers/usb/mtu3/mtu3_core.c
 +++ b/drivers/usb/mtu3/mtu3_core.c
-@@ -893,30 +893,12 @@
+@@ -8,6 +8,8 @@
+  * Author: Chunfeng Yun <chunfeng.yun@mediatek.com>
+  */
+ 
++#include <linux/crc32.h>
++#include <linux/workqueue.h>
+ #include <linux/dma-mapping.h>
+ #include <linux/kernel.h>
+ #include <linux/module.h>
+@@ -20,6 +22,71 @@
+ #include "mtu3_debug.h"
+ #include "mtu3_trace.h"
+ 
++/* There is precisely one permitted controller in this built-in diagnostic.
++ * The work runs once, outside IRQ context, and is cancelled before teardown.
++ * Use the same fixed, checksummed records as the diagnostic init. Never
++ * acknowledge interrupts or touch endpoint FIFOs from the observation path.
++ */
++static struct mtu3 *rmx_controller;
++static u32 rmx_irqs, rmx_levels, rmx_u2_events, rmx_at_connect;
++
++static void rmx_record(const char *name, u32 value)
++{
++	char data[26];
++	u32 crc;
++	int i;
++
++	scnprintf(data, sizeof(data), "%-16s:%08x", name, value);
++	crc = crc32_le(~0U, (const u8 *)data, 25) ^ ~0U;
++	for (i = 0; i < 31; i++)
++		pr_info("RMXDEV1:%s:%08x:%02d%*s.\n", data, crc, i, i % 17, "");
++}
++
++static void rmx_sample(struct work_struct *work)
++{
++	struct mtu3 *mtu = rmx_controller;
++	void __iomem *base = mtu->mac_base;
++	unsigned long flags;
++	u32 active, count, levels, events, at_connect;
++	u32 misc = 0, power = 0, ctl = 0, conf = 0, pending = 0, enabled = 0;
++	u32 otg = 0, port = 0;
++
++	spin_lock_irqsave(&mtu->lock, flags);
++	active = mtu->is_active;
++	count = rmx_irqs;
++	levels = rmx_levels;
++	events = rmx_u2_events;
++	at_connect = rmx_at_connect;
++	if (active) {
++		misc = mtu3_readl(base, U3D_MISC_CTRL);
++		power = mtu3_readl(base, U3D_POWER_MANAGEMENT);
++		ctl = mtu3_readl(base, U3D_DEVICE_CONTROL);
++		conf = mtu3_readl(base, U3D_DEVICE_CONF);
++		pending = mtu3_readl(base, U3D_LV1ISR);
++		enabled = mtu3_readl(base, U3D_LV1IER);
++		otg = mtu3_readl(mtu->ippc_base, 0x18);
++		port = mtu3_readl(mtu->ippc_base, SSUSB_U2_CTRL(0));
++	}
++	spin_unlock_irqrestore(&mtu->lock, flags);
++
++	rmx_record("mac-active", active);
++	rmx_record("irq-count", count);
++	rmx_record("irq-levels", levels);
++	rmx_record("usb2-events", events);
++	rmx_record("connect-power", at_connect);
++	if (!active)
++		return;
++	rmx_record("mac-misc", misc);
++	rmx_record("mac-power", power);
++	rmx_record("mac-devctl", ctl);
++	rmx_record("mac-conf", conf);
++	rmx_record("irq-pending", pending);
++	rmx_record("irq-enable", enabled);
++	rmx_record("ippc-otg", otg);
++	rmx_record("ippc-u2", port);
++}
++static DECLARE_DELAYED_WORK(rmx_sample_work, rmx_sample);
++
+ static int ep_fifo_alloc(struct mtu3_ep *mep, u32 seg_size)
+ {
+ 	struct mtu3_fifo_info *fifo = mep->fifo;
+@@ -82,12 +149,19 @@
+ /* set/clear U3D HS device soft connect */
+ static inline void mtu3_hs_softconn_set(struct mtu3 *mtu, bool enable)
+ {
++	/* The platform probe has already required the checked device-only
++	 * node, live VBUS, device role, rails and clocks. Mirror the phone
++	 * MAC session input only while requesting the USB2 pullup.
++	 */
+ 	if (enable) {
++		mtu3_setbits(mtu->mac_base, U3D_MISC_CTRL, VBUS_FRC_EN | VBUS_ON);
+ 		mtu3_setbits(mtu->mac_base, U3D_POWER_MANAGEMENT,
+ 			SOFT_CONN | SUSPENDM_ENABLE);
++		rmx_at_connect = mtu3_readl(mtu->mac_base, U3D_POWER_MANAGEMENT);
+ 	} else {
+ 		mtu3_clrbits(mtu->mac_base, U3D_POWER_MANAGEMENT,
+ 			SOFT_CONN | SUSPENDM_ENABLE);
++		mtu3_clrbits(mtu->mac_base, U3D_MISC_CTRL, VBUS_FRC_EN | VBUS_ON);
+ 	}
+ 	dev_dbg(mtu->dev, "SOFTCONN = %d\n", !!enable);
+ }
+@@ -773,6 +847,7 @@
+ 	u2comm &= mtu3_readl(mbase, U3D_COMMON_USB_INTR_ENABLE);
+ 	mtu3_writel(mbase, U3D_COMMON_USB_INTR, u2comm); /* W1C */
+ 	dev_dbg(mtu->dev, "=== U2COMM[%x] ===\n", u2comm);
++	rmx_u2_events |= u2comm;
+ 	trace_mtu3_u2_common_isr(u2comm);
+ 
+ 	if (u2comm & SUSPEND_INTR)
+@@ -798,6 +873,8 @@
+ 	/* U3D_LV1ISR is RU */
+ 	level1 = mtu3_readl(mtu->mac_base, U3D_LV1ISR);
+ 	level1 &= mtu3_readl(mtu->mac_base, U3D_LV1IER);
++	rmx_irqs++;
++	rmx_levels |= level1;
+ 
+ 	if (level1 & EP_CTRL_INTR)
+ 		mtu3_link_isr(mtu);
+@@ -893,30 +970,12 @@
  	mtu3_mem_free(mtu);
  }
  
@@ -53,3 +171,67 @@
  }
  
  int ssusb_gadget_init(struct ssusb_mtk *ssusb)
+@@ -987,6 +1046,8 @@
+ 		goto gadget_err;
+ 	}
+ 
++	rmx_controller = mtu;
++	schedule_delayed_work(&rmx_sample_work, msecs_to_jiffies(5000));
+ 	ssusb_dev_debugfs_init(ssusb);
+ 
+ 	dev_dbg(dev, " %s() done...\n", __func__);
+@@ -1009,6 +1070,7 @@
+ {
+ 	struct mtu3 *mtu = ssusb->u3d;
+ 
++	cancel_delayed_work_sync(&rmx_sample_work);
+ 	mtu3_gadget_cleanup(mtu);
+ 	device_init_wakeup(ssusb->dev, false);
+ 	mtu3_hw_exit(mtu);
+--- a/drivers/phy/mediatek/phy-mtk-tphy.c
++++ b/drivers/phy/mediatek/phy-mtk-tphy.c
+@@ -864,6 +864,20 @@
+ 	dev_dbg(tphy->dev, "%s(%d)\n", __func__, index);
+ }
+ 
++/* MT6885 phone firmware leaves the UTMI session inputs unselected.
++ * Follow the vendor PHY sequence only for the verified, cabled port.
++ * These inputs describe VBUS to the link. They never source bus power.
++ */
++#define RMX_FORCE_SESSION (BIT(13) | BIT(12) | BIT(10))
++
++static bool rmx_cabled_phy(struct mtk_tphy *tphy, u32 index)
++{
++	extern bool rmx_mtu3_allowed;
++
++	return !index && rmx_mtu3_allowed &&
++		of_property_read_bool(tphy->dev->of_node, "realme,cabled-device-session");
++}
++
+ static void u2_phy_instance_power_on(struct mtk_tphy *tphy,
+ 	struct mtk_phy_instance *instance)
+ {
+@@ -878,6 +892,13 @@
+ 
+ 	mtk_phy_clear_bits(com + U3P_U2PHYDTM1, P2C_RG_SESSEND);
+ 
++	if (rmx_cabled_phy(tphy, index)) {
++		usleep_range(800, 1000);
++		mtk_phy_set_bits(com + U3P_U2PHYDTM1, RMX_FORCE_SESSION);
++		dev_info(tphy->dev, "RMX_PHY: dtm0=%#x dtm1=%#x\n",
++			 readl(com + U3P_U2PHYDTM0), readl(com + U3P_U2PHYDTM1));
++	}
++
+ 	if (tphy->pdata->avoid_rx_sen_degradation && index) {
+ 		mtk_phy_set_bits(com + U3D_U2PHYDCR0, P2C_RG_SIF_U2PLL_FORCE_ON);
+ 
+@@ -892,6 +913,9 @@
+ 	struct u2phy_banks *u2_banks = &instance->u2_banks;
+ 	void __iomem *com = u2_banks->com;
+ 	u32 index = instance->index;
++
++	if (rmx_cabled_phy(tphy, index))
++		mtk_phy_clear_bits(com + U3P_U2PHYDTM1, RMX_FORCE_SESSION);
+ 
+ 	/* OTG Disable */
+ 	mtk_phy_clear_bits(com + U3P_USBPHYACR6, PA6_RG_U2_OTG_VBUSCMP_EN);
