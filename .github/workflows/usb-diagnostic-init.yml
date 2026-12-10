@@ -1,13 +1,18 @@
 name: ARM64 authenticated USB diagnostic init
 on:
   workflow_dispatch:
+    inputs:
+      lab_run:
+        description: Optional successful usb-gadget-lab run in this repo. Leave empty to compile the lab kernel.
+        required: false
+        type: string
 permissions:
   contents: read
   actions: read
 jobs:
   init:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -15,16 +20,28 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y adb busybox-static gcc libc6-dev libssl-dev openssl qemu-system-arm
-      - name: Fetch the hash-pinned dummy USB lab kernel
+      - name: Obtain a verified dummy USB lab kernel
         env:
           GH_TOKEN: ${{ github.token }}
+          LAB_RUN: ${{ inputs.lab_run }}
         run: |
-          gh run download 48541406606 -n rmx2121-usb-gadget-QEMU-only-48541406606 -D "$RUNNER_TEMP/lab"
+          if [[ -n "$LAB_RUN" ]]; then
+            [[ "$LAB_RUN" =~ ^[0-9]+$ ]]
+            test "$(gh run view "$LAB_RUN" --json conclusion -q .conclusion)" = success
+            gh run download "$LAB_RUN" -n "rmx2121-usb-gadget-QEMU-only-$LAB_RUN" -D "$RUNNER_TEMP/lab"
+            gh run view "$LAB_RUN" --json headSha -q .headSha > "$RUNNER_TEMP/lab/revision"
+          else
+            sudo apt-get install --no-install-recommends -y bc bison clang flex libelf-dev lld llvm
+            RMX_USB_GADGET_LAB=1 bash scripts/build-minimal-ack.sh
+            mkdir "$RUNNER_TEMP/lab"
+            cp -r artifacts/minimal-ack-usb-gadget "$RUNNER_TEMP/lab/"
+            git rev-parse HEAD > "$RUNNER_TEMP/lab/revision"
+          fi
       - name: Test the adb client and the ARM64 FunctionFS transport
         run: |
           cd bringup/usb-gadget
-          mkdir -p ../../artifacts
-          out=../../artifacts
+          mkdir -p ../../artifacts/usb-init
+          out=../../artifacts/usb-init
           gcc -O2 -Wall -Wextra -static -s phone-init.c diag-adb.c -lcrypto -pthread -ldl -o "$out/init"
           cp "$(command -v busybox)" "$out/busybox"
           for file in "$out/init" "$out/busybox"; do
@@ -41,5 +58,5 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: rmx2121-usb-init-${{ github.run_id }}
-          path: artifacts/
+          path: artifacts/usb-init/
           retention-days: 14

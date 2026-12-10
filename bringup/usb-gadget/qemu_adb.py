@@ -17,7 +17,14 @@ from build import archive_entries, make_newc, inspect_newc
 def main():
     kernel, out, host = map(Path, sys.argv[1:])
     digest = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
-    if digest(kernel) != "72dac85289c1a06939b485be5f18e550f287e5228703fe6104b778c8f4c47fa9":
+    manifest = json.loads(kernel.with_name("build-manifest.json").read_bytes())
+    rev = (kernel.parents[2] / "revision").read_text().strip()
+    config = kernel.with_name("final.config")
+    if (manifest["build_definitions_commit"] != rev or not manifest["usb_gadget_lab"] or
+            manifest["source_commit"] != "846dd6f9b6c61b6aa95e141455ce8f0ea44b29ef" or
+            manifest["files"]["Image"]["sha256"] != digest(kernel) or
+            manifest["final_config_sha256"] != digest(config) or
+            not {"CONFIG_FUTEX=y", "CONFIG_USB_DUMMY_HCD=y"}.issubset(config.read_text().splitlines())):
         raise ValueError("Unexpected dummy controller kernel")
     with TemporaryDirectory() as td:
         tmp = Path(td)
@@ -40,7 +47,7 @@ def main():
                "-cpu", "max", "-smp", "2", "-m", "512", "-nodefaults", "-display", "none",
                "-monitor", "none", "-serial", "stdio", "-nic", "none", "-no-reboot",
                "-kernel", str(kernel), "-initrd", str(rd), "-append",
-               "console=ttyAMA0 rdinit=/launch loglevel=7 panic=-1"]
+               "console=ttyAMA0 rdinit=/launch loglevel=7 panic=-1 printk.devkmsg=on"]
         with log.open("wb") as stream, subprocess.Popen(cmd, stdout=stream, stderr=subprocess.STDOUT,
                                                          stdin=subprocess.DEVNULL) as proc:
             try:
@@ -57,9 +64,10 @@ def main():
             finally:
                 proc.kill()
                 proc.wait()
-                print(log.read_text(errors="replace")[-2800:])
+                lines = log.read_text(errors="replace").splitlines()
+                print("\n".join(l for l in lines if "RMXDEV1:" not in l or l.endswith(":00."))[-3600:])
         result = dict(passed=True, dummy_udc_only=True, physical_usb_tested=False,
-                      init_sha256=digest(out / "init"), lab_kernel_sha256=digest(kernel),
+                      init_sha256=digest(out / "init"), lab_kernel_sha256=digest(kernel), lab_revision=rev,
                       high_speed=True, rsa_auth=True, shell_uid=2000, uname_checked=True)
         (out / "usb-test.json").write_text(json.dumps(result, indent=2) + "\n")
 

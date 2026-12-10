@@ -41,7 +41,9 @@ def frames(data):
 
 
 def majority(copies):
-    data = bytearray(WIDTH)
+    if not copies or any(len(item) != len(copies[0]) for item in copies):
+        return None
+    data = bytearray(len(copies[0]))
     for index, column in enumerate(zip(*copies)):
         for shift in range(8):
             votes = sum((value >> shift) & 1 for value in column)
