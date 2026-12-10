@@ -97,7 +97,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [qemu, phone]
+        variant: [qemu, phone, phone-usb-probe]
     env:
       TZ: UTC
       LC_ALL: C.UTF-8

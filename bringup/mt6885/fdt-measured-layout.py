@@ -34,7 +34,7 @@ def c_bytes(data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, required=True)
-    parser.add_argument("--mode", choices=("qemu", "phone"), required=True)
+    parser.add_argument("--mode", choices=("qemu", "phone", "phone-usb-probe"), required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     model = load(args.model)
@@ -48,10 +48,12 @@ def main():
     names = {row["source_path"].removeprefix(FIXED_PATH) for row in regions}
     if len(names) != 43 or len(changes) != 12:
         raise ValueError("incomplete reservation table")
+    phone = args.mode != "qemu"
     seen = set()
     lines = [
         "/* Generated from the measured MT6885 memory contract. */",
         "#define RMX_LAYOUT_QEMU " + ("1" if args.mode == "qemu" else "0"),
+        "#define RMX_LAYOUT_USB_POWER_PROBE " + ("1" if args.mode == "phone-usb-probe" else "0"),
         f'#define RMX_LAYOUT_FDT_PHYS {snapshot["fdt"]["start"]}ULL',
         "#define RMX_LAYOUT_FDT_MAX (512 * 1024)",
         f"#define RMX_LAYOUT_RAM_START {model['ram']['start']}ULL",
@@ -74,7 +76,7 @@ def main():
             if key not in MATCH_KEYS:
                 raise ValueError(f"unsupported evidence property {key}")
             data = byte_array(key, value)
-            if row["status_encoding_normalized"] and key == "status" and args.mode == "phone":
+            if row["status_encoding_normalized"] and key == "status" and phone:
                 # One vendor property has length four. Compare the bytes before normalizing it.
                 data = data.removesuffix(b"\0")
             if data:
@@ -97,7 +99,7 @@ def main():
         seen.add(short)
         if fixed and fixed != snapshot["allocated"][path]:
             raise ValueError(f"fixed address differs from probe for {path}")
-        status = '"okay"' if row["status_encoding_normalized"] and args.mode == "phone" else "NULL"
+        status = '"okay"' if row["status_encoding_normalized"] and phone else "NULL"
         lines.append(f'    {{ "{short}", rmx_props{i}, ARRAY_SIZE(rmx_props{i}), {addr}ULL, {size}ULL, {status} }},')
     lines.append("};")
     args.output.write_text("\n".join(lines) + "\n", encoding="ascii")

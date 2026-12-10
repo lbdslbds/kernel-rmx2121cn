@@ -18,13 +18,17 @@ LOG = "RMX618_LAYOUT: rejected handoff with status %d\\n"
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("qemu", "phone"), required=True)
+    parser.add_argument("--mode", choices=("qemu", "phone", "phone-usb-probe"), required=True)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--diagnostics", type=Path, required=True)
     parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
     source = args.source
+    inputs = INPUTS
+    usb_readout = SETUP.with_name("rmx2121-usb-power-readout.h")
+    if args.mode == "phone-usb-probe":
+        inputs += (usb_readout,)
 
     def git(*command):
         return subprocess.check_output(["git", "-C", str(source), *command])
@@ -54,11 +58,13 @@ def main():
 """.replace("LOG", LOG).rstrip("\n")
         (source / SETUP).write_text(new.replace(anchor, setup), encoding="utf-8")
         shutil.copyfile(HERE / "fdt-measured-layout.h", source / INPUTS[1])
+        if args.mode == "phone-usb-probe":
+            shutil.copyfile(HERE / "usb-power-readout.h", source / usb_readout)
         subprocess.run([sys.executable, str(HERE / "fdt-measured-layout.py"),
                         "--mode", args.mode, "--model", str(args.model),
                         "--output", str(source / INPUTS[2])], check=True)
 
-    actual = {path.as_posix(): sha256((source / path).read_bytes()).hexdigest() for path in INPUTS}
+    actual = {path.as_posix(): sha256((source / path).read_bytes()).hexdigest() for path in inputs}
     report = {"mode": args.mode, "source_commit": SOURCE, "files": actual,
               "source_model_sha256": sha256(args.model.read_bytes()).hexdigest()}
     if args.verify_only:

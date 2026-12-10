@@ -19,6 +19,9 @@ struct rmx_region {
 };
 
 #include "rmx2121-layout-data.h"
+#if RMX_LAYOUT_USB_POWER_PROBE
+#include "rmx2121-usb-power-readout.h"
+#endif
 
 static const char rmx_bootargs[] __initconst =
 #if RMX_LAYOUT_QEMU
@@ -37,6 +40,28 @@ static bool __init rmx_property_matches(const void *fdt, int offset,
 
 	return prop && len == size && (!size || !memcmp(prop, value, size));
 }
+
+#if RMX_LAYOUT_USB_POWER_PROBE
+static bool __init rmx_match_usb_power_nodes(const void *fdt)
+{
+	const fdt64_t infra_reg[] = { cpu_to_fdt64(0x10001000), cpu_to_fdt64(SZ_4K) };
+	const fdt64_t pwrap_reg[] = { cpu_to_fdt64(0x10026000), cpu_to_fdt64(SZ_4K),
+				     cpu_to_fdt64(0x10028000), cpu_to_fdt64(SZ_4K) };
+	const char infra_compat[] = "mediatek,infracfg_ao\0syscon";
+	const char pwrap_compat[] = "mediatek,mt6885-pwrap";
+	const char pmic_compat[] = "mediatek,mt6359-pmic";
+	int infra = fdt_path_offset(fdt, "/infracfg_ao@10001000");
+	int pwrap = fdt_path_offset(fdt, "/pwrap@10026000");
+	int pmic = fdt_path_offset(fdt, "/pwrap@10026000/mt6359-pmic");
+
+	return infra >= 0 && pwrap >= 0 && pmic >= 0 &&
+	       rmx_property_matches(fdt, infra, "reg", infra_reg, sizeof(infra_reg)) &&
+	       rmx_property_matches(fdt, infra, "compatible", infra_compat, sizeof(infra_compat)) &&
+	       rmx_property_matches(fdt, pwrap, "reg", pwrap_reg, sizeof(pwrap_reg)) &&
+	       rmx_property_matches(fdt, pwrap, "compatible", pwrap_compat, sizeof(pwrap_compat)) &&
+	       rmx_property_matches(fdt, pmic, "compatible", pmic_compat, sizeof(pmic_compat));
+}
+#endif
 
 static bool __init rmx_match_region(const void *fdt, int node,
 				   const struct rmx_region *region)
@@ -226,7 +251,11 @@ static int __init rmx_prepare_boot_fdt(const void *fdt, phys_addr_t phys)
 	if (result)
 		return result;
 	result = fdt_pack(rmx_tree_buffer);
-	if (!result)
+	if (!result) {
+#if RMX_LAYOUT_USB_POWER_PROBE
+		rmx_usb_handoff_matches = rmx_match_usb_power_nodes(rmx_tree_buffer);
+#endif
 		pr_info("RMX618_LAYOUT: locked 12 measured ranges, console-only ramoops\n");
+	}
 	return result;
 }

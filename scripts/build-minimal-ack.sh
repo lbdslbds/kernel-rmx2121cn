@@ -9,7 +9,7 @@ layout="${RMX_FDT_LAYOUT:-}"
 gadget_lab="${RMX_USB_GADGET_LAB:-0}"
 case "$layout" in
   "") artifact_root="$project_dir/artifacts/minimal-ack" ;;
-  phone|qemu) artifact_root="$project_dir/artifacts/minimal-ack-layout-$layout" ;;
+  phone|qemu|phone-usb-probe) artifact_root="$project_dir/artifacts/minimal-ack-layout-$layout" ;;
   *) printf '%s\n' 'Invalid measured device-tree layout mode.' >&2; exit 2 ;;
 esac
 case "$gadget_lab:$layout" in
@@ -145,6 +145,9 @@ if [[ -n "$layout" ]]; then
     --model "$layout_model" --diagnostics "$diagnostics" --verify-only
   git -C "$source_dir" show HEAD:arch/arm64/kernel/setup.c > "$source_dir/arch/arm64/kernel/setup.c"
   rm "$source_dir/"arch/arm64/kernel/rmx2121-layout{,-data}.h
+  if [[ "$layout" == phone-usb-probe ]]; then
+    rm "$source_dir/arch/arm64/kernel/rmx2121-usb-power-readout.h"
+  fi
 fi
 python3 "$inputs/source-patches.py" --source "$source_dir" \
   --patches "$project_dir/patches/minimal-ack" --diagnostics "$diagnostics" --verify-only

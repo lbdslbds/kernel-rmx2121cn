@@ -8,4 +8,6 @@
 
 原厂驱动同时启用 `vusb` 和 `va09`。固定 ACK 的 MT6359 regulator 已有这两路电源，MT6885 PMIC wrapper 仍需要适配。MT6873 的 WACS2 命令寄存器为 `0xc80`，MT6885 为 `0xc20`，初始化状态、数据和有效位清除寄存器也需要按 MT6885 核对。USB 驱动接入时应先验证确实获得这两路电源和两个时钟，随后再验证 PHY 供电、Type-C 设备角色以及 USB 枚举。
 
+DTBO 工作流另行编译 `phone-usb-probe`。这个诊断内核先匹配原 FDT 的时钟、PMIC wrapper 和 PMIC 节点，再读取两个时钟门控状态。只有固件已初始化 WACS2 且只读测试值正确时，探针才读取 MT6359 系列的 `vusb` 和 `va09` 状态。命令通道仅发起读取并清除读取完成状态；电源和时钟设置由原固件保持。真机测试需要从原 recovery 取回 ramoops。
+
 可用 USB 设备控制器建立后，使用 FunctionFS 运行有明确主机密钥授权的诊断 ADB。设备节点和授权配置放在临时 initramfs，避免挂载 userdata。首轮验收关注设备枚举和诊断连接，Android 启动与 UFS 留给后续阶段。
