@@ -29,6 +29,9 @@ struct rmx_region {
 static const char rmx_bootargs[] __initconst =
 #if RMX_LAYOUT_QEMU
 	"console=ttyAMA0 earlycon=pl011,0x09000000 rdinit=/init loglevel=7 panic=-1";
+#elif defined(RMX_USB_DEVICE)
+	/* Allow the short, bounded batches of CRC-protected PID 1 milestones. */
+	"rdinit=/init loglevel=7 panic=10 printk.devkmsg=on";
 #else
 	/* Leave time for the host to observe a bounded diagnostic and restore. */
 	"rdinit=/init loglevel=7 panic=10";
