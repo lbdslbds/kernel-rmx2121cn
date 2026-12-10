@@ -4,7 +4,9 @@
 
 ## 已完成的验证
 
-2026-12-10，**ACK 6.18.33 已在 RMX2121CN 真机完成 USB 2.0 高速枚举，并打通认证诊断 ADB Shell**。手机端确认 T-PHY 和 MTU3 已绑定，Windows 使用 WinUSB。Shell 以 UID 2000 运行，串行复测的 20 份 8192 字节数据全部匹配。诊断系统约每 48 秒重启一次，原因待查。完整 Android 和长期连接仍待验证。两轮均已恢复原 boot，最后确认 Android 17 正常启动。[真机实测](reports/device-usb-adb-20261210.json) · [接入说明和限制](bringup/usb-gadget/DEVICE.md) · [内核构建](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48555776526)
+2026-12-10，**接管固件看门狗后，真机诊断 ADB 通过连续连接测试**。固件已开启 TOPRGU，单阶段超时为 30 秒。ACK 每 15 秒续期，原模式和超时设置保持不变。同一连接连续观察 305 秒，包含约 89 秒的 Shell 空闲期，随后一条 70 秒命令正常完成。最后复测时手机已运行超过 400 秒，原先约 48 秒一次的重启未再出现。按键返回后未取回持久日志，结果依据重启前的实时记录。原 Android 17 已恢复。[真机报告](reports/device-watchdog-20261210.json) · [看门狗接管与复测](bringup/mt6885/WATCHDOG.md) · [云端构建](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48563494744)
+
+2026-12-10，**ACK 6.18.33 已在 RMX2121CN 真机完成 USB 2.0 高速枚举，并打通认证诊断 ADB Shell**。手机端确认 T-PHY 和 MTU3 已绑定，Windows 使用 WinUSB。Shell 以 UID 2000 运行，串行复测的 20 份 8192 字节数据全部匹配。这个早期版本约每 48 秒重启一次。完整 Android 和长期连接仍待验证。两轮均已恢复原 boot，最后确认 Android 17 正常启动。[真机实测](reports/device-usb-adb-20261210.json) · [接入说明和限制](bringup/usb-gadget/DEVICE.md) · [内核构建](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48555776526)
 
 2026-12-10，**首次从真机恢复完整的 USB 端口快照**。调整双控制台布局后，原 recovery 导出一份 240 KiB 日志。63 份记录均有损坏，按位表决恢复的 19 个寄存器值通过 CRC32 和独立复核。MTU3 报告收发端点各 8 个。采样时 PHY 强制挂起，设备软连接关闭。这轮只读取了固件交接状态。测试后原 boot、dtbo、vbmeta 和 recovery 回读均匹配，原 Android 17 已完成启动。[真机实测](reports/device-usb-pad-20261210.json) · [日志恢复与驱动接入](bringup/usb-gadget/README.md)
 

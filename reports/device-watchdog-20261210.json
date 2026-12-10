@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "device": "RMX2121CN",
+  "date": "2026-12-10",
+  "kernel_actions": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48563494744",
+  "source_revision": "390e10658ca883449616571c029d471c1562516b",
+  "baseline_report": "reports/device-usb-adb-20261210.json",
+  "change": "The USB drivers, original DT payload and diagnostic ramdisk match the previous USB session build. The kernel now classifies the incoming boot reason and services an already active TOPRGU watchdog.",
+  "changed_config": {
+    "WATCHDOG": [
+      "n",
+      "y"
+    ],
+    "WATCHDOG_CORE": [
+      "n",
+      "y"
+    ],
+    "WATCHDOG_HANDLE_BOOT_ENABLED": [
+      "n",
+      "y"
+    ],
+    "WATCHDOG_OPEN_TIMEOUT": [
+      "n",
+      "0"
+    ],
+    "WATCHDOG_SYSFS": [
+      "n",
+      "y"
+    ]
+  },
+  "finding": "The earlier periodic disconnect and reboot did not recur during this test. An unserviced firmware watchdog is the supported explanation. The current boot status does not independently identify every previous reset.",
+  "host": {
+    "winusb": true,
+    "usb_speed": "high-speed",
+    "udc": "configured",
+    "authentication": "pinned RSA public key",
+    "initial_enumeration_note": "The first host observer timed out listing devices before starting a timed session. The full interval below began after authentication, without reflashing.",
+    "continuity": {
+      "kernel": "6.18.33-rmx2121-usb-device",
+      "uid": 2000,
+      "one_transport": true,
+      "boot_id_hash_available": false,
+      "uptime_start": 11.56,
+      "uptime_end": 316.64,
+      "observed_seconds": 305.08,
+      "shell_idle_seconds": 89.37,
+      "transport_polls": 299,
+      "max_poll_gap_seconds": 2.891,
+      "shell_samples": 37,
+      "irq_start": 102,
+      "irq_end": 3018,
+      "transfer_rounds": 13,
+      "request_sha256_checks": 13,
+      "verified_8192_byte_responses": 26,
+      "boot_category": 1,
+      "initial_mode": "0x7d",
+      "initial_length": "0xf000",
+      "initial_status": "0x0",
+      "ticks": 1920,
+      "nominal_stage_seconds": 30.0,
+      "core_interval_seconds": 15.0,
+      "mode_and_length_unchanged_at_all_samples": true,
+      "reloads_start": 1,
+      "reloads_end": 22,
+      "observed_reloads": 21,
+      "raw_counter_rises_across_single_reload": 15,
+      "intervals_without_reload": 20,
+      "median_raw_countdown_per_second": 32759.5,
+      "distinct_raw_counter_samples": 37,
+      "raw_counter_changed_across_reload": true
+    },
+    "additional_single_shell": {
+      "seconds": 70.06,
+      "samples": 8,
+      "same_transport": true,
+      "first_uptime": 329.7,
+      "last_uptime": 399.71,
+      "reloads_during_command": 5
+    },
+    "final_uptime": 400.56,
+    "final_echo_passes": 5,
+    "final_request_and_both_payloads_verified": true
+  },
+  "evidence": {
+    "recovered_consoles": 0,
+    "post_reset_crc_records_available": false,
+    "recovery_note": "Recovery reported an invalid persistent buffer. Two reads of mounted pstore were empty. The fallback log contained no diagnostic markers. Conclusions use host observations and live phone readback captured before the manual reset.",
+    "counter_note": "Immediate readback can still show the pre-write counter. Later samples show the counter rising across reloads and decreasing between them.",
+    "continuity_note": "The host pinned one ADB transport and compared device uptime with elapsed host time. During the idle window it only polled the local server."
+  },
+  "limits": "One cabled diagnostic boot. Kernel keepalives do not test userspace health. No unplug, suspend, thermal, long-duration or Android userspace validation on ACK.",
+  "restore": {
+    "only_boot_temporarily_written": true,
+    "boot_dtbo_vbmeta_recovery_match": true,
+    "android": "17",
+    "kernel": "4.14.186+",
+    "boot_completed": true,
+    "verified_utc": "2026-12-10T14:21:19.689296+00:00"
+  }
+}

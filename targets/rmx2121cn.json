@@ -24,7 +24,7 @@
   },
   "target": {
     "android_kernel_branch": "android17-6.18",
-    "board_port_status": "measured_ack618_usb2_high_speed_diagnostic_adb_verified_periodic_reboot"
+    "board_port_status": "measured_ack618_usb2_authenticated_adb_sustained_with_inherited_watchdog"
   },
   "verification": {
     "hardware_evidence": "USB device observations and normal-boot diagnostic FDT, 2026-10-28",
@@ -58,7 +58,7 @@
     "warm_reboot_pstore_marker_retrieval_success": true,
     "warm_reboot_pstore_scope": "run5 kernel4.14.186 to bootloader to original recovery",
     "bootloader_dt_report": "reports/bootloader-dt-20261031.json",
-    "original_android_last_checked_utc": "2026-12-10T13:39:24.089276+00:00",
+    "original_android_last_checked_utc": "2026-12-10T14:21:19.689296+00:00",
     "minimal_ack_build_success": true,
     "minimal_ack_qemu_success": true,
     "minimal_ack_kernel_release": "6.18.33-rmx2121-minimal-core",
@@ -89,7 +89,11 @@
     "measured_ack_usb_speed": "high-speed",
     "measured_ack_diagnostic_adb_shell_uid": 2000,
     "measured_ack_diagnostic_adb_success": true,
-    "measured_ack_diagnostic_continuous_connection_stable": false,
-    "measured_ack_diagnostic_reset_cause": null
+    "measured_ack_diagnostic_continuous_connection_stable": true,
+    "measured_ack_diagnostic_reset_cause": "Evidence supports an inherited TOPRGU timer left unserviced by the earlier diagnostic. No retained reset record identifies every previous reset.",
+    "measured_ack_diagnostic_continuous_connection_scope": "305.08 seconds on one cabled ADB transport, including an idle interval. A subsequent 70.06 second shell completed. Longer operation, unplug and suspend remain untested.",
+    "measured_ack_inherited_watchdog_report": "reports/device-watchdog-20261210.json",
+    "measured_ack_inherited_watchdog_build": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48563494744",
+    "measured_ack_inherited_watchdog_pstore_recovered": false
   }
 }
