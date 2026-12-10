@@ -25,6 +25,66 @@
 #define RMX_PWRAP_DEW_TEST_VALUE 0x5aa5
 
 static bool rmx_usb_handoff_matches __initdata;
+static bool rmx_usb_port_matches __initdata;
+
+/* OEM mtu3_hw_regs.h and phy-mtk-mt6885.c (port 0, PHY v2).
+ * Only sample configuration, capability and status registers. Leave the
+ * interrupt, FIFO, reset, DMA and cable role controls alone.
+ */
+static void __init rmx_usb_port_readout(void)
+{
+	void __iomem *ippc, *phy, *mac;
+	u32 reset, dev, sts1, sts2, u2, id, sub, cap, otg, dev_rst;
+	const u32 clocks = BIT(10) | BIT(8) | BIT(0);
+
+	pr_info("rmx-usb-port: sampling IPPC\n");
+	ippc = ioremap(0x11203e00, 0x100);
+	if (!ippc)
+		return;
+	id = readl(ippc + 0xa0);
+	sub = readl(ippc + 0xa4);
+	cap = readl(ippc + 0x28);
+	reset = readl(ippc);
+	dev = readl(ippc + 0x08);
+	sts1 = readl(ippc + 0x10);
+	sts2 = readl(ippc + 0x14);
+	otg = readl(ippc + 0x18);
+	u2 = readl(ippc + 0x50);
+	dev_rst = readl(ippc + 0x98);
+	iounmap(ippc);
+	pr_info("rmx-usb-port: id=%#x sub=%#x cap=%#x reset=%#x dev=%#x dev_rst=%#x\n",
+		id, sub, cap, reset, dev, dev_rst);
+	pr_info("rmx-usb-port: sts1=%#x sts2=%#x otg=%#x u2=%#x\n",
+		sts1, sts2, otg, u2);
+	if (!id || id == ~0U || sts1 == ~0U || sts2 == ~0U)
+		return;
+
+	/* Port 0 has USB2 common registers at +0x300 and PHYA at +0xb00. */
+	pr_info("rmx-usb-port: sampling PHY\n");
+	phy = ioremap(0x11e40000, SZ_4K);
+	if (!phy)
+		return;
+	pr_info("rmx-usb-port: acr1=%#x acr5=%#x acr6=%#x dtm0=%#x dtm1=%#x phya1=%#x\n",
+		readl(phy + 0x304), readl(phy + 0x314), readl(phy + 0x318),
+		readl(phy + 0x368), readl(phy + 0x36c), readl(phy + 0xb04));
+	iounmap(phy);
+
+	/* The device register bank may be inaccessible while asleep, in
+	 * host mode, in reset, or with the device / port powered down.
+	 */
+	if (((reset | dev | dev_rst) & BIT(0)) || (u2 & GENMASK(2, 0)) ||
+	    (sts1 & BIT(30)) || (sts1 & clocks) != clocks || !(sts2 & BIT(0))) {
+		pr_info("rmx-usb-port: MAC skipped due to port, power or reset state\n");
+		return;
+	}
+	pr_info("rmx-usb-port: sampling device MAC\n");
+	mac = ioremap(0x11201000, 0x2500);
+	if (!mac)
+		return;
+	pr_info("rmx-usb-port: epinfo=%#x power=%#x devctl=%#x\n",
+		readl(mac + 0xc10), readl(mac + 0x2404), readl(mac + 0x240c));
+	iounmap(mac);
+}
 
 static int __init rmx_pmif_wait(void __iomem *base, u32 expected)
 {
@@ -69,7 +129,7 @@ static int __init rmx_pmic_read(void __iomem *base, u16 address, u16 *result)
 	return err;
 }
 
-static void __init rmx_pmic_readout(void __iomem *base)
+static void __init rmx_pmic_readout(void __iomem *base, bool clocks_on)
 {
 	u32 init = readl(base + RMX_PMIF_INIT_DONE);
 	u32 status = readl(base + RMX_PMIF_STA);
@@ -124,6 +184,11 @@ static void __init rmx_pmic_readout(void __iomem *base)
 		!!(usb_ctl & BIT(0)), !!(usb_alt & BIT(15)), !!(va_ctl & BIT(0)),
 		(unsigned int)((va_sel >> MT6359_RG_VA09_VOSEL_SHIFT) &
 			       MT6359_RG_VA09_VOSEL_MASK));
+	if (rmx_usb_port_matches && clocks_on && chip == 0x5930 &&
+	    (vusb & va09 & BIT(0)))
+		rmx_usb_port_readout();
+	else
+		pr_info("rmx-usb-port: skipped, check board, clocks, chip and rail monitors\n");
 }
 
 static int __init rmx_usb_power_readout(void)
@@ -153,7 +218,7 @@ static int __init rmx_usb_power_readout(void)
 
 	pwrap = ioremap(0x10026000, SZ_4K);
 	if (pwrap) {
-		rmx_pmic_readout(pwrap);
+		rmx_pmic_readout(pwrap, !(usb_gates & (BIT(1) | BIT(31))));
 		iounmap(pwrap);
 	}
 	return 0;

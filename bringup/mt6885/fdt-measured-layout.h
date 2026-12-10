@@ -42,6 +42,34 @@ static bool __init rmx_property_matches(const void *fdt, int offset,
 }
 
 #if RMX_LAYOUT_USB_POWER_PROBE
+static bool __init rmx_match_usb_port(const void *fdt)
+{
+	const fdt64_t mac_reg[] = { cpu_to_fdt64(0x11201000), cpu_to_fdt64(0x3000),
+				    cpu_to_fdt64(0x11203e00), cpu_to_fdt64(0x100) };
+	const fdt64_t phy_reg[] = { cpu_to_fdt64(0x11e40000), cpu_to_fdt64(0x10000),
+				    cpu_to_fdt64(0x11203e00), cpu_to_fdt64(0x100) };
+	const char mac_compat[] = "mediatek,mt6885-mtu3";
+	const char phy_compat[] = "mediatek,mt6885-phy";
+	int mac = fdt_path_offset(fdt, "/mtu3_0@11200000");
+	int phy = fdt_path_offset(fdt, "/usb0phy@11e40000");
+	fdt32_t port[2];
+	u32 phandle;
+
+	if (mac < 0 || phy < 0)
+		return false;
+	phandle = fdt_get_phandle(fdt, phy);
+	port[0] = cpu_to_fdt32(phandle);
+	port[1] = cpu_to_fdt32(0);
+	return phandle && phandle != ~0U &&
+	       rmx_property_matches(fdt, mac, "phys", port, sizeof(port)) &&
+	       rmx_property_matches(fdt, mac, "compatible", mac_compat, sizeof(mac_compat)) &&
+	       rmx_property_matches(fdt, phy, "compatible", phy_compat, sizeof(phy_compat)) &&
+	       rmx_property_matches(fdt, mac, "reg", mac_reg, sizeof(mac_reg)) &&
+	       rmx_property_matches(fdt, phy, "reg", phy_reg, sizeof(phy_reg)) &&
+	       rmx_property_matches(fdt, mac, "reg-names", "mac\0ippc", sizeof("mac\0ippc")) &&
+	       rmx_property_matches(fdt, phy, "reg-names", "sif_base\0ippc", sizeof("sif_base\0ippc"));
+}
+
 static bool __init rmx_match_usb_power_nodes(const void *fdt)
 {
 	const fdt64_t infra_reg[] = { cpu_to_fdt64(0x10001000), cpu_to_fdt64(SZ_4K) };
@@ -254,6 +282,7 @@ static int __init rmx_prepare_boot_fdt(const void *fdt, phys_addr_t phys)
 	if (!result) {
 #if RMX_LAYOUT_USB_POWER_PROBE
 		rmx_usb_handoff_matches = rmx_match_usb_power_nodes(rmx_tree_buffer);
+		rmx_usb_port_matches = rmx_match_usb_port(rmx_tree_buffer);
 #endif
 		pr_info("RMX618_LAYOUT: locked 12 measured ranges, console-only ramoops\n");
 	}
