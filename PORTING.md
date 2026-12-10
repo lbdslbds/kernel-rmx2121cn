@@ -7,15 +7,15 @@
 1. **4.14 官方源码复现**：以本机导出的配置编译 realme Android S 源码，验证编译、基础 DTB 和可构建模块。不能由编译成功推断模块 ABI 与原厂完全一致，也不包含既有移植系统的二进制 BPF/bpffs/LPM 补丁。
 2. **6.18 通用 ACK 基线**：验证新构建系统及 4 KiB 配置。尚未添加 RMX2121 的设备树和驱动，不是可用的 X7 Pro 内核。
 3. **6.18 最小执行内核**：另设严格配置目标，保留 CPU 修复、initramfs、日志和 QEMU 所需功能，排除块存储、网络、USB 与厂商驱动。它用于缩小启动路径，既不满足 Android 运行需求，也不生成手机镜像。见 [配置与工作流](bringup/minimal-core/README.md)。
+4. **6.18 RMX2121CN 诊断版**：用原厂 boot v2 基础 DT 表和原 DTBO 交接，固定 12 个实测保留区。2026-12-10 已真机运行到诊断 PID 1，8 核、保留区及 ramoops 已验证。平台电源、看门狗、USB 和 UFS 进入下一阶段。[真机报告](reports/device-ack618-20261210.json)
 
 ## 已核对的机型输入
 
 - 2026-10-31，run5 的 4.14 内核也已完成最小诊断启动，且唯一 pstore 标记经 bootloader→recovery 被取回；原系统已恢复，见 [本轮实机报告](DEVICE_TEST_20261031.md)。该证据不覆盖 6.18、模块装载或冷启动日志留存。
 - 当前正常/recovery 启动均选择旧 DTBO index 5；它需要的 58 个外部符号在最小 ACK 草案中全部缺失，主机 overlay 应用失败。该草案不能直接放入现有启动路径。保留 OEM base＋原 overlay 再逐步迁移仍是可调查的另一条路线；不能仅在 base 写 `status=disabled`，因为 overlay 会重写部分状态。见 [DTBO 证据](reports/bootloader-dt-20261031.json)。
-- [动态保留内存核验](reports/reserved-memory-contract-20261031.json) 确认三次 4.14 启动中的 8 个动态区起址一致，另外 4 个起址仍未分别观察到。旧 ZMC 回调将 848 MiB 请求缩为 576 MiB CMA，并释放前部 272 MiB；最小 ACK 缺少该回调。两版 OF 分配顺序、no-map 处理也不同，不能把同一 FDT 当成内存布局等价的证据。下一步离线模型须先复现旧内核已知结果，未掌握的前置 memblock 状态应保留为未知；模型也不能替代固件 DMA 与看门狗核验。
-- DTBO 先走保留 OEM base＋原 DTBO 的路线。公开的 Actions 检查外部引用与覆盖顺序，并在 6.18 中比较动态和固定保留区。一次 4.14 探针启动可补齐缺失地址和分配前后状态。具体范围和步骤见 [启动链与内存](bringup/mt6885/BOOT_CONTRACT.md)。
+- 4.14 探针记录了 12 个动态区起址和分配前后的 memblock。旧 ZMC 回调将 848 MiB 请求缩为 576 MiB CMA，并释放前部 272 MiB。6.18 诊断版暂时保留整个 848 MiB，固件消费者和 DMA 另行验证。[启动链与内存](bringup/mt6885/BOOT_CONTRACT.md)
 
-- 2026-10-28 已完成原内核与源码重编 4.14 的最小诊断启动、root ADB 采集及原 boot 恢复；见 [实机报告](DEVICE_TEST_20261028.md)。完整 Android/vendor 功能未验证，6.18 尚未进行设备启动测试。
+- 2026-10-28 已完成原内核与源码重编 4.14 的最小诊断启动、root ADB 采集及原 boot 恢复。[4.14 实机报告](DEVICE_TEST_20261028.md)
 - 项目 20601；平台 MT6885，Android 工程 k6889v1_64。
 - 实机 CPU 为 4 × Cortex-A55 + 4 × Cortex-A77，旧 DT 中的 A75 声明不正确。普通启动与 recovery 的协处理器、保留内存配置有差异，应使用普通启动 FDT 交叉核对；原始 FDT 仅保存在本地。
 - 基础 DTB 为 `mediatek/mt6885.dtb`。
@@ -30,7 +30,7 @@
 | --- | --- |
 | 官方 4.14 编译 | 产物、配置差异、符号表、工具链版本和日志齐全 |
 | 4.14 设备基线 | 经过独立审核的 boot/DTB/DTBO 与模块组合在目标机启动；保存完整日志与恢复结果 |
-| 6.18 最小启动 | UART/早期日志、CPU、中断、定时器、必要电源和 initramfs 用户态 |
+| 6.18 最小启动 | 真机已验证 CPU、GIC、定时器、initramfs PID 1 和 ramoops；电源、看门狗和交互日志仍需验证 |
 | 6.18 基础硬件 | USB、UFS、IOMMU、显示触摸、电量、温控、充电、调频与休眠逐项验证 |
 | Android 接入 | Binder、SELinux、BPF、cgroups、文件系统加密、TEE 与 vendor ioctl/32 位兼容 |
 | 整机功能 | GPU、相机、无线、音频、基带/IMS、指纹、NFC 和持续稳定性测试 |

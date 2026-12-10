@@ -12,7 +12,7 @@
 
 后续云端检查已通过通用与匹配 ACK 绑定，范围和未覆盖项见 [2026-10-30 报告](../../reports/bringup618-20261030.json)。这没有改变 `offline-validation.json` 的本地历史检查范围，也不是完整内核 `dtbs_check`。持久日志的源码推导与布局差异见 [RAMOOPS.md](RAMOOPS.md)。
 
-保留原厂 base＋DTBO、动态分配重放和真机探针见 [启动链与内存](BOOT_CONTRACT.md)。
+实际成功的 6.18 诊断启动沿用原基础 DT 表和 DTBO，在 ACK 扫描前固定 12 个已实测的动态地址。本文描述的独立草案仍用于绑定检查。[启动链与内存](BOOT_CONTRACT.md) · [真机结果](../../reports/device-ack618-20261210.json)
 
 8 个 CPU、30 个固定区和 13 个动态区已逐项回读核对。30 个固定区均位于声明的 RAM 内、彼此不重叠。原始 FDT 和本地提取工具未随公共草案发布，不能将这些校验等同于独立确认全部硬件约定。
 
@@ -33,7 +33,7 @@ root compatible 保留实际的 `mediatek,MT6885`，没有杜撰 realme 或上�
 
 保留区的 `reg` 或 `size/alignment/alloc-ranges`、`no-map/reusable/status` 按原始证据复制。`reserve-memory-sspm_share` 的原始 `status` 是四字节 `okay`、缺少末尾 NUL；草案将其写成合法字符串，证据映射明确记录这个规范化，未声称该属性字节完全一致。厂商保留区 compatible 被省略，目的仅为通用内存保留，不声称已实现 CMA、DMA pool 或协处理器消费者。固定 ACK 的 `drivers/of/of_reserved_mem.c` 支持无 compatible 的通用 `reg` / `size` 保留；这不等于这些保留区的厂商用途已迁移。
 
-## 动态地址证据与启动阻断项
+## 独立草案的历史证据与限制
 
 两份 4.14 正常启动日志给出的下列地址一致，行号和各自日志 SHA-256 在证据映射中。它们是既有内核的观察值，**没有被改写成草案的固定 reg**。
 
@@ -48,13 +48,13 @@ root compatible 保留实际的 `mediatek,MT6885`，没有杜撰 realme 或上�
 | consys | `0xbd100000` | `0x450000` | 仅当前 4.14 分配 |
 | adsp_share | `0x76750000` | `0x9c0000` | ADSP MPU 日志，不能单独证明 bootloader 合同 |
 
-`dram_r0_dummy_read`、`dram_r1_dummy_read`、`sspm_share`、`mcupm_share` 的分配地址尚未由这些日志确认。第十三个动态模板 `zmc-default` 在来源中为 disabled，草案保留 disabled。
+`dram_r0_dummy_read`、`dram_r1_dummy_read`、`sspm_share`、`mcupm_share` 的地址已由 2026-12-09 实机探针补齐。第十三个动态模板 `zmc-default` 在来源中为 disabled，草案保留 disabled。[内存探针报告](../../reports/boot-memory-device-20261209.json)
 
-**在实机启动之前仍需解决：**
+独立草案直接交给 LK 时仍需验证以下条件。
 
 1. 6.18 的动态分配顺序、可用区和厂商初始化路径不同，13 个动态节点可能选择不同位置。现有日志不能证明 bootloader 已启动的协处理器、固件 MPU、共享内存与安全世界允许这些地址变化。所有启用的动态区都需核对其地址约定；未知地址不能用推测补齐。
 2. 30 个固定区也是一次正常启动时的 mblock 快照。需要确认 bootloader 对新 DT 的 RAM、reserved-memory、chosen 和 initrd 注入行为，及其跨启动/固件版本稳定性。固定区与动态模板是否描述同一厂商用途尚未厘清；通用 allocator 避让固定区不足以证明固件正确。
-3. 尚无可用的早期日志通道。UART 有地址和中断证据，但没有确认 stdout-path、pinmux、实际波特率和物理串口接入，因此未加入 UART。ramoops 的基址 `0x4d010000`、总长 `0xe0000`、console `0x40000`、pmsg `0x10000` 有日志证据，但 record/ftrace/mem-type 与重启持久性尚未完整确认，因此只保留 pstore 内存，不加入 ramoops compatible。
-4. 时钟、pinctrl、PMIC、电源/看门狗、USB、UFS、IOMMU 等平台支持未实现。当前草案不能据此声称已达到最小启动，更不能声称 Android 可运行。
+3. UART 的 stdout-path、pinmux、实际波特率和物理串口连线待核对。使用原基础 DT 表的诊断版已验证 `0x4d05f000` 处的 ramoops console 能在按键复位后由原 recovery 读取；独立草案仅描述 pstore 预留区。
+4. 时钟、pinctrl、PMIC、电源/看门狗、USB、UFS、IOMMU 等仍需完成平台移植和功能验收。
 
 原始 chosen、bootargs、熵种子、序列号、MAC、IMEI 及全量日志未复制到本目录证据产物。
