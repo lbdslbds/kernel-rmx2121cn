@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "device": "RMX2121CN",
+  "actions_run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48523130616",
+  "build_definitions_commit": "6b1fd0dd11b922bd0e9b28658b6ce1b4c20970eb",
+  "ack_source_commit": "846dd6f9b6c61b6aa95e141455ce8f0ea44b29ef",
+  "dtbo": {
+    "index": 5,
+    "external_symbols": 58,
+    "external_fixups": 177,
+    "fragments": 89,
+    "status_overrides": 29,
+    "projected_contract_passed": true
+  },
+  "qemu": {
+    "dynamic_and_fixed_reservations": 42,
+    "legacy_load_start": "0x40080000",
+    "relocated_image_start": "0x40000000",
+    "fixed_and_relocated_reservations_identical": true,
+    "transformed_enabled_reservations": 44,
+    "transformed_no_map_reservations": 38,
+    "fixed_dynamic_regions_from_device_probe": 12,
+    "pstore_backend_registered": true,
+    "diagnostic_pid1_reached": true,
+    "transformed_console_sha256": "76bab8029f47be25d612cb982568696e38a455c761cfd14171d968ae364a18d9",
+    "dynamic_allocations_with_different_physical_addresses": [
+      "/reserved-memory/reserve-memory-ssmr",
+      "/reserved-memory/reserve-memory-dram_r1_dummy_read",
+      "/reserved-memory/gps-reserve-memory",
+      "/reserved-memory/consys-reserve-memory"
+    ],
+    "zmc_reservation_bytes": 889192448,
+    "pstore_console": {
+      "start": "0x4d05f000",
+      "end_exclusive": "0x4d09f000",
+      "bytes": 262144
+    }
+  },
+  "captured_phone_fdt_host_check": {
+    "source_fdt_sha256": "250fa5ea69489aeb673e4cf056e529ac4e4cbe97aab084324dfef3795e33b0e3",
+    "transformed_fdt_sha256": "cf389134e1c6af2de5fdb6c3d2b76f9bf07005874724762b646466ed7600b1fa",
+    "fixed_measured_ranges": 12,
+    "nonoverlapping_enabled_reservations": 44,
+    "only_expected_properties_changed": true,
+    "wrong_physical_address_rejected": true,
+    "second_transform_rejected": true,
+    "library": "libfdt 1.8.1"
+  },
+  "phone_variant": {
+    "kernel_release": "6.18.33-rmx2121-layout-phone",
+    "actions_build_passed": true,
+    "original_base_dt_table_preserved_in_local_boot_v2_package": true,
+    "packed_boot_bytes": 1509376,
+    "packed_boot_sha256": "67be665d5ffcf155db9e00ab760db6e6e7c750d1deb3372a61e44a1c5378adf5",
+    "scope": "Compile and offline packaging evidence. The separate device report records any physical boot and recovery result."
+  }
+}
