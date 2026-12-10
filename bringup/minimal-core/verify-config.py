@@ -42,6 +42,7 @@ def main():
     parser.add_argument("--cpu-baseline", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--usb-gadget-lab", action="store_true")
+    parser.add_argument("--usb-device", action="store_true")
     args = parser.parse_args()
     report = {"schema_version": 1, "passed": False, "errors": [],
               "not_for_flashing": True, "phone_boot_tested": False}
@@ -94,11 +95,19 @@ def main():
         modules = sorted(name for name, value in actual.items() if value == "m")
         if selected_platforms:
             report["errors"].append({"enabled_platform_families": selected_platforms})
-        expected_mtk = ["CONFIG_PHY_MTK_TPHY"] if args.usb_gadget_lab else []
+        expected_mtk = ["CONFIG_PHY_MTK_TPHY"] if args.usb_gadget_lab or args.usb_device else []
         if selected_mtk != expected_mtk:
             report["errors"].append({"expected_mediatek_named_symbols": expected_mtk,
                                      "enabled_mediatek_named_symbols": selected_mtk})
-        if args.usb_gadget_lab:
+        if args.usb_device:
+            required = ("USB_MTU3", "USB_MTU3_GADGET", "PHY_MTK_TPHY", "GENERIC_PHY",
+                        "USB_CONFIGFS_F_FS", "REGULATOR_FIXED_VOLTAGE", "DEVTMPFS", "FUTEX")
+            forbidden = ("USB_DUMMY_HCD", "USB_MTU3_HOST", "USB_MTU3_DUAL_ROLE", "BLOCK",
+                         "NET", "MODULES", "DEVMEM", "USB_STORAGE", "USB_XHCI_HCD")
+            if (args.usb_gadget_lab or any(actual.get("CONFIG_" + n) != "y" for n in required)
+                    or any(actual.get("CONFIG_" + n, "n") != "n" for n in forbidden)):
+                report["errors"].append("Unexpected phone USB driver selection")
+        elif args.usb_gadget_lab:
             required = ("USB_DUMMY_HCD", "USB_MTU3", "USB_MTU3_GADGET", "PHY_MTK_TPHY",
                         "GENERIC_PHY", "USB_CONFIGFS_F_FS", "REGULATOR")
             if any(actual.get("CONFIG_" + name) != "y" for name in required):

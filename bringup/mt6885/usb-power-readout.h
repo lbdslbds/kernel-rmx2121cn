@@ -26,6 +26,10 @@
 
 static bool rmx_usb_handoff_matches __initdata;
 static bool rmx_usb_port_matches __initdata;
+#ifdef RMX_USB_DEVICE
+/* Checked by the built-in MTU3 probe after the subsys initcall. */
+bool rmx_mtu3_allowed __ro_after_init;
+#endif
 
 /* OEM mtu3_hw_regs.h and phy-mtk-mt6885.c (port 0, PHY v2).
  * Only sample configuration, capability and status registers. Leave the
@@ -107,6 +111,16 @@ static void __init rmx_usb_port_readout(void)
 		s.epinfo, s.power, s.devctl);
 	iounmap(mac);
 	rmx_log_snapshot(&s);
+#ifdef RMX_USB_DEVICE
+	/* The preceding path checked both clock gates, PMIF, live rails,
+	 * IP identity, device role, resets and PLL. Require a cabled USB2
+	 * handoff with analog power present and no existing pull-up.
+	 */
+	rmx_mtu3_allowed = (otg & BIT(9)) && (s.phya1 & BIT(29)) &&
+		!(s.dtm0 & GENMASK(31, 30)) && !(s.acr6 & BIT(23)) &&
+		s.epinfo == 0x808 && !(s.power & BIT(6));
+	pr_info("RMX_UDC: firmware handoff allowed=%u\n", rmx_mtu3_allowed);
+#endif
 }
 
 static int __init rmx_pmif_wait(void __iomem *base, u32 expected)
@@ -246,4 +260,8 @@ static int __init rmx_usb_power_readout(void)
 	}
 	return 0;
 }
+#ifdef RMX_USB_DEVICE
+subsys_initcall(rmx_usb_power_readout);
+#else
 late_initcall(rmx_usb_power_readout);
+#endif

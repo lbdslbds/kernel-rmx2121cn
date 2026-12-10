@@ -1,0 +1,43 @@
+name: RMX2121 USB2 device kernel
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  device:
+    name: Build guarded USB2 device kernel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RMX_FDT_LAYOUT: phone-usb-probe
+      RMX_USB_DEVICE: "1"
+      RMX_MIRROR_CONSOLE: "1"
+      JOBS: "4"
+      LC_ALL: C.UTF-8
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y bc bison build-essential clang flex git gzip libelf-dev libssl-dev lld llvm gcc-mingw-w64-x86-64-posix
+      - run: |
+          mkdir -p artifacts/boot-contract/memory
+          python3 bringup/mt6885/replay-memory.py --reservations-only \
+            --probe-log bringup/mt6885/memblock-probe-20261209.txt --require-probe-match \
+            --out artifacts/boot-contract/memory/model.json
+          python3 -B -m unittest discover -s bringup/usb-gadget
+          bash scripts/build-minimal-ack.sh
+          kernel=artifacts/minimal-ack-layout-phone-usb-probe/kernel
+          for symbol in mtu3_probe mtk_tphy_probe rmx_mtu3_allowed; do
+            grep -w "$symbol" "$kernel/System.map"
+          done
+          python3 bringup/mt6885/build-relocation-probe.py --image "$kernel/Image" \
+            --manifest "$kernel/build-manifest.json" --out artifacts/usb-power-relocation
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rmx2121-device-kernel-${{ github.run_id }}
+          path: artifacts/
+          retention-days: 14

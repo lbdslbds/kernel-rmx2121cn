@@ -28,6 +28,9 @@ def main():
     source = args.source
     inputs = INPUTS
     mirror = os.environ.get("RMX_MIRROR_CONSOLE", "0") == "1"
+    device = os.environ.get("RMX_USB_DEVICE", "0") == "1"
+    if device and (args.mode != "phone-usb-probe" or not mirror):
+        raise ValueError("Device mode requires the mirrored phone diagnostic")
     ram = Path("fs/pstore/ram.c")
     if mirror:
         if args.mode not in ("qemu", "phone-usb-probe"):
@@ -39,6 +42,10 @@ def main():
         inputs += (snapshot,)
     if args.mode == "phone-usb-probe":
         inputs += (usb_readout,)
+    if device:
+        device_header = SETUP.with_name("rmx2121-usb-device-fdt.h")
+        drivers = tuple(Path("drivers/usb/mtu3", name) for name in ("mtu3_plat.c", "mtu3_core.c"))
+        inputs += (device_header, *drivers, Path("drivers/phy/mediatek/phy-mtk-tphy.c"))
 
     def git(*command):
         return subprocess.check_output(["git", "-C", str(source), *command])
@@ -64,6 +71,13 @@ def main():
         if original.count(before) != 1 or original.count(anchor) != 1:
             raise ValueError("setup.c integration anchors changed")
         new = original.replace(before, '#include "rmx2121-layout.h"\n\n' + before)
+        if device:
+            for path in drivers:
+                if (source / path).read_bytes() != git("show", "HEAD:" + path.as_posix()):
+                    raise ValueError("MTU3 input differs from the pinned checkout")
+            git("-c", "core.autocrlf=false", "apply", "--whitespace=error", str(HERE / "mtu3-device.patch"))
+            shutil.copyfile(HERE / "usb-device-fdt.h", source / device_header)
+            new = "#define RMX_USB_DEVICE 1\n" + new
         setup = """	if (dt_virt) {
 		int error = rmx_prepare_boot_fdt(dt_virt, dt_phys);
 
@@ -91,6 +105,8 @@ def main():
               "source_model_sha256": sha256(args.model.read_bytes()).hexdigest()}
     if mirror:
         report["mirror_oem_console"] = True
+    if device:
+        report["usb_device_only"] = True
     if args.verify_only:
         if json.loads(target.read_bytes()) != report:
             raise ValueError("measured layout source changed during construction")

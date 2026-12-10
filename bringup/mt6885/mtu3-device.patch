@@ -1,0 +1,55 @@
+--- a/drivers/usb/mtu3/mtu3_plat.c
++++ b/drivers/usb/mtu3/mtu3_plat.c
+@@ -330,6 +330,16 @@
+ 	struct device *dev = &pdev->dev;
+ 	struct ssusb_mtk *ssusb;
+ 	int ret = -ENOMEM;
++
++	extern bool rmx_mtu3_allowed;
++
++	/* This image is for one checked firmware handoff only. Fail before
++	 * requesting resources, enabling a PHY or resetting the controller.
++	 */
++	if (!rmx_mtu3_allowed ||
++	    !of_property_read_bool(node, "realme,checked-device-only"))
++		return dev_err_probe(dev, -ENODEV, "RMX_UDC: handoff rejected\n");
++	dev_info(dev, "RMX_UDC: entering MTU3 device probe\n");
+ 
+ 	/* all elements are set to ZERO as default value */
+ 	ssusb = devm_kzalloc(dev, sizeof(*ssusb), GFP_KERNEL);
+--- a/drivers/usb/mtu3/mtu3_core.c
++++ b/drivers/usb/mtu3/mtu3_core.c
+@@ -893,30 +893,12 @@
+ 	mtu3_mem_free(mtu);
+ }
+ 
+-/*
+- * we set 32-bit DMA mask by default, here check whether the controller
+- * supports 36-bit DMA or not, if it does, set 36-bit DMA mask.
++/* Keep the initial 32-bit coherent and streaming masks on this board.
++ * Do not lift the limit after QMU setup based on the IP capability bit.
+  */
+ static int mtu3_set_dma_mask(struct mtu3 *mtu)
+ {
+-	struct device *dev = mtu->dev;
+-	bool is_36bit = false;
+-	int ret = 0;
+-	u32 value;
+-
+-	value = mtu3_readl(mtu->mac_base, U3D_MISC_CTRL);
+-	if (value & DMA_ADDR_36BIT) {
+-		is_36bit = true;
+-		ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(36));
+-		/* If set 36-bit DMA mask fails, fall back to 32-bit DMA mask */
+-		if (ret) {
+-			is_36bit = false;
+-			ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32));
+-		}
+-	}
+-	dev_info(dev, "dma mask: %s bits\n", is_36bit ? "36" : "32");
+-
+-	return ret;
++	return dma_set_mask_and_coherent(mtu->dev, DMA_BIT_MASK(32));
+ }
+ 
+ int ssusb_gadget_init(struct ssusb_mtk *ssusb)

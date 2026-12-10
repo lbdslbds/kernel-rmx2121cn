@@ -7,6 +7,11 @@ project_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 inputs="$project_dir/bringup/minimal-core"
 layout="${RMX_FDT_LAYOUT:-}"
 gadget_lab="${RMX_USB_GADGET_LAB:-0}"
+device="${RMX_USB_DEVICE:-0}"
+if [[ "$device" == 1 && "$layout:$gadget_lab:${RMX_MIRROR_CONSOLE:-0}" != phone-usb-probe:0:1 ]]; then
+  echo 'Device mode requires the mirrored phone build' >&2
+  exit 2
+fi
 case "$layout" in
   "") artifact_root="$project_dir/artifacts/minimal-ack" ;;
   phone|qemu|phone-usb-probe) artifact_root="$project_dir/artifacts/minimal-ack-layout-$layout" ;;
@@ -80,6 +85,13 @@ git -C "$source_dir" status --porcelain > "$diagnostics/source-status-before.txt
 python3 "$inputs/source-patches.py" --source "$source_dir" \
   --patches "$project_dir/patches/minimal-ack" --diagnostics "$diagnostics"
 verify_flags=()
+if [[ "$device" == 1 ]]; then
+  verify_flags+=(--usb-device)
+  bash "$source_dir/scripts/kconfig/merge_config.sh" -m -O "$task_temp" \
+    "$diagnostics/requested.config" "$project_dir/bringup/usb-gadget/lab.config" \
+    "$project_dir/bringup/usb-gadget/phone.config"
+  cp "$task_temp/.config" "$diagnostics/requested.config"
+fi
 if [[ "$gadget_lab" == 1 ]]; then
   verify_flags+=(--usb-gadget-lab)
   bash "$source_dir/scripts/kconfig/merge_config.sh" -m -O "$task_temp" \
@@ -94,6 +106,10 @@ if [[ -n "$layout" ]]; then
     --model "$layout_model" --diagnostics "$diagnostics"
   git -C "$source_dir" status --porcelain > "$diagnostics/source-status-with-layout.txt"
   sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-rmx2121-layout-'"$layout"'"/' "$diagnostics/requested.config"
+  if [[ "$device" == 1 ]]; then
+    sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-rmx2121-usb-device"/' "$diagnostics/requested.config"
+    bash "$project_dir/bringup/usb-gadget/build-fdt-check.sh" "$source_dir" "$diagnostics"
+  fi
 fi
 cp "$source_dir/Makefile" "$diagnostics/kernel-Makefile"
 cp "$source_dir/scripts/min-tool-version.sh" "$diagnostics/min-tool-version.sh"
@@ -149,6 +165,12 @@ if [[ -n "$layout" ]]; then
   if [[ "${RMX_MIRROR_CONSOLE:-0}" == 1 ]]; then
     git -C "$source_dir" show HEAD:fs/pstore/ram.c > "$source_dir/fs/pstore/ram.c"
   fi
+  if [[ "$device" == 1 ]]; then
+    for file in drivers/usb/mtu3/{mtu3_plat,mtu3_core}.c; do
+      git -C "$source_dir" show "HEAD:$file" > "$source_dir/$file"
+    done
+    rm "$source_dir/arch/arm64/kernel/rmx2121-usb-device-fdt.h"
+  fi
   rm "$source_dir/"arch/arm64/kernel/rmx2121-layout{,-data}.h
   if [[ "$layout" == phone-usb-probe ]]; then
     rm "$source_dir/arch/arm64/kernel/rmx2121-usb-power-readout.h"
@@ -166,7 +188,7 @@ NOT an Android-compatible kernel. NOT a phone boot image. DO NOT FLASH.
 The build manifest records the enabled footprint of this variant.
 No phone testing is performed or authorized by this workflow.
 EOF
-python3 - "$kernel_outputs" "$diagnostics" "$layout" "$gadget_lab" <<'PY'
+python3 - "$kernel_outputs" "$diagnostics" "$layout" "$gadget_lab" "$device" <<'PY'
 import gzip, hashlib, json, pathlib, re, struct, sys
 out, diag = map(pathlib.Path, sys.argv[1:3])
 layout = sys.argv[3]
@@ -176,6 +198,8 @@ release = (out / 'kernelrelease.txt').read_text().strip()
 expected = f"6.18.33-rmx2121-layout-{layout}" if layout else target['expected_kernel_release']
 if gadget_lab:
     expected = "6.18.33-rmx2121-usb-gadget-lab"
+if sys.argv[5] == "1":
+    expected = "6.18.33-rmx2121-usb-device"
 assert release == expected, release
 image = (out / 'Image').read_bytes()
 assert len(image) >= 64 and image[56:60] == b'ARMd'

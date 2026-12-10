@@ -92,6 +92,9 @@ static bool __init rmx_match_usb_power_nodes(const void *fdt)
 	       rmx_property_matches(fdt, pwrap, "compatible", pwrap_compat, sizeof(pwrap_compat)) &&
 	       rmx_property_matches(fdt, pmic, "compatible", pmic_compat, sizeof(pmic_compat));
 }
+#ifdef RMX_USB_DEVICE
+#include "rmx2121-usb-device-fdt.h"
+#endif
 #endif
 
 static bool __init rmx_match_region(const void *fdt, int node,
@@ -265,6 +268,11 @@ static int __init rmx_transform_fdt(void *fdt)
 	result = rmx_add_console(fdt);
 	if (result)
 		return result;
+#ifdef RMX_USB_DEVICE
+	result = rmx_device_tree_usb(fdt);
+	if (result)
+		return result;
+#endif
 	chosen = fdt_path_offset(fdt, "/chosen");
 	if (chosen < 0)
 		return chosen;
