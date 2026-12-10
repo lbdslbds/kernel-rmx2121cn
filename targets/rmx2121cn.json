@@ -24,7 +24,7 @@
   },
   "target": {
     "android_kernel_branch": "android17-6.18",
-    "board_port_status": "oem_base_dtbo_host_route_verified_memory_fixed_qemu_only_pending_device_probe"
+    "board_port_status": "measured_ack618_device_pid1_pmif_verified_usb_enumeration_pending"
   },
   "verification": {
     "hardware_evidence": "USB device observations and normal-boot diagnostic FDT, 2026-10-28",
@@ -58,7 +58,7 @@
     "warm_reboot_pstore_marker_retrieval_success": true,
     "warm_reboot_pstore_scope": "run5 kernel4.14.186 to bootloader to original recovery",
     "bootloader_dt_report": "reports/bootloader-dt-20261031.json",
-    "original_android_last_checked_utc": "2026-10-31T03:28:27.421227+00:00",
+    "original_android_last_checked_utc": "2026-12-10T11:47:50.294373+00:00",
     "minimal_ack_build_success": true,
     "minimal_ack_qemu_success": true,
     "minimal_ack_kernel_release": "6.18.33-rmx2121-minimal-core",
@@ -70,6 +70,13 @@
     "oem_dtbo_host_preserved_base_success": true,
     "ack_reserved_memory_qemu_success": true,
     "oem_4_14_memory_probe_build_success": true,
-    "oem_4_14_memory_probe_device_success": null
+    "oem_4_14_memory_probe_device_success": true,
+    "oem_4_14_memory_probe_report": "reports/boot-memory-device-20261209.json",
+    "measured_ack_device_pid1_success": true,
+    "measured_ack_device_report": "reports/device-ack618-20261210.json",
+    "measured_ack_pmif_report": "reports/device-pmif-20261210.json",
+    "measured_ack_pmif_read_success": true,
+    "measured_ack_usb_enumeration_success": null,
+    "measured_ack_android_boot_success": null
   }
 }

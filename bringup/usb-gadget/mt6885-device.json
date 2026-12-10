@@ -62,6 +62,8 @@
     "fsm_bits": [3, 1],
     "read_command": "16-bit byte address, bit 29 clear",
     "ap_infra_clock": {"oem_id": 3, "status_offset": "0x90", "bit": 1, "active_low": true},
-    "resolved": false
+    "firmware_handoff_read_verified": true,
+    "full_driver_integrated": false,
+    "evidence": "../../reports/device-pmif-20261210.json"
   }
 }

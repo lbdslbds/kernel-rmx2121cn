@@ -8,12 +8,16 @@
 
 实机 4.14 的 `musb-hdrc` 由 `mtu3_phone` 注册，设备端进入 high-speed。ACK 的 MTU3 gadget 模式可用于后续 USB 2.0 诊断。原厂 MAC 区间和 IPPC 可对应到 ACK 的同名资源，USB2 PHY 的三个寄存器区也与 T-PHY v2 对应。[真机硬件字段](mt6885-device.json)
 
-原厂驱动同时启用 `vusb` 和 `va09`。固定 ACK 的 MT6359 regulator 已有这两路电源，MT6885 PMIC wrapper 仍需要适配。MT6873 的 WACS2 命令寄存器为 `0xc80`，MT6885 为 `0xc20`，初始化状态、数据和有效位清除寄存器也需要按 MT6885 核对。USB 驱动接入时应先验证确实获得这两路电源和两个时钟，随后再验证 PHY 供电、Type-C 设备角色以及 USB 枚举。
+原厂驱动使用 `vusb` 和 `va09`。真机 4.14 的 `10026000.pwrap/driver` 指向 `mt-pmic-pwrap`，配置启用了 `CONFIG_MTK_PMIC_WRAP`，关闭了 `CONFIG_MTK_PMIC_WRAP_HAL`。对应的[原厂驱动](https://github.com/realme-kernel-opensource/realme_X7_X7Pro_X7ProExtreme_X7-5G_Q2Pro_V15_V5_Q2_Narzo30pro-5G_7-5G-AndroidS-kernel-source/blob/f0c2afc4d8aa699bacae223bf7506d6912e08da6/drivers/soc/mediatek/mtk-pmic-wrap.c#L1655-L1700)使用 PMIF v3。其 SWINF2 读通道与固定 ACK 的 MT6873 表一致。完整驱动还需核对中断、时钟和初始化路径。
 
 原厂日志确认 Type-C 芯片是 MT6360，TCPC 使用 I²C 地址 `0x4e`。固定 ACK 已含 MT6360 TCPCI，驱动从 MT6360 MFD 父设备取得 regmap，父设备绑定示例使用 `0x34`。需要将原厂独立 TCPC 节点和板级 IRQ 迁到现有 MFD 结构，并先适配 MT6885 的 I²C5 与中断来源。[固定 ACK 驱动](https://android.googlesource.com/kernel/common/+/846dd6f9b6c61b6aa95e141455ce8f0ea44b29ef/drivers/usb/typec/tcpm/tcpci_mt6360.c) · [设备树绑定](https://android.googlesource.com/kernel/common/+/846dd6f9b6c61b6aa95e141455ce8f0ea44b29ef/Documentation/devicetree/bindings/usb/mediatek%2Cmt6360-tcpc.yaml)
 
-在 DTBO 工作流选择 `phone_usb_probe_only` 可单独编译 `phone-usb-probe`。这个诊断内核先匹配原 FDT 的时钟、PMIC wrapper 和 PMIC 节点，再读取时钟门控状态。只有 PMIC AP 时钟已打开、固件已初始化 WACS2 且只读测试值正确时，探针才读取 MT6359 系列的 `vusb` 和 `va09` 状态。命令通道仅发起读取并清除读取完成状态；电源和时钟设置由原固件保持。真机测试需要从原 recovery 取回 ramoops。
+在 DTBO 工作流选择 `phone_usb_probe_only` 可单独编译供电探针。探针核对原 FDT 和 PMIC AP 时钟，检查 PMIF 初始化标志与 SWINF2 就绪位。每次读取都等待通道空闲，把字节地址写入 `0xc80`，等状态机进入 6，从 `0xc94` 取值，通过 `0xca4` 确认，再等待空闲。超时或就绪位消失会中止读取。探针不复位总线，不写 PMIC 寄存器。通过 `0x5aa5` 自检和芯片识别后，分别记录电源监视位、软件请求和 VA09 档位。监视位只能说明使能状态，实际电压需另行测量。
 
-2026-12-10 的真机探针确认 `sys_ck`、`rel_clk` 和 PMIC AP 时钟均已开启。WACS2 未通过固件交接的初始化检查，探针没有发出 PMIC 读命令，`vusb` 和 `va09` 状态仍未知。原 recovery 取回修正后的 PID 1 等待标记，44 个保留区与首次 6.18 真机结果一致。测试后原 boot 已完整读回，Android 17 正常开机。[真机探针报告](../../reports/device-usb-power-20261210.json) · [探针编译](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48530479099) · [DTBO 与内存回归](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48530001355)
+2026-12-10 的真机探针确认 `sys_ck`、`rel_clk` 和 PMIC AP 时钟均已开启。首次探针误用了旧 HAL 寄存器，提前返回，无法判断 PMIF 初始化状态。原 recovery 取回修正后的 PID 1 等待标记，44 个保留区与首次 6.18 真机结果一致。测试后原 boot 已完整读回，Android 17 正常开机。[真机探针报告](../../reports/device-usb-power-20261210.json) · [探针编译](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48530479099) · [DTBO 与内存回归](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48530001355)
+
+更正寄存器后，真机返回 PMIF 初始化值 `1`、SWINF2 状态 `0x8441`、自检值 `0x5aa5` 和 MT6359P 芯片号 `0x5930`。VUSB 两个软件使能位、VA09 软件使能位和两路监视位均为 1。VA09 选择值 2 对应 ACK 表中的标称 0.8 V。8 个 CPU 上线，44 个保留区逐项匹配，PID 1 进入等待。测试结束后原系统已恢复。[实测报告](../../reports/device-pmif-20261210.json) · [云端编译](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48537175385)
+
+后续版本还会核对控制器和 PHY 的设备树资源、端口引用、时钟和电源监视位。读取 IPPC 后，只有硬件 ID 与原系统记录一致才读取 PHY。设备端 MAC 另需满足时钟、复位、供电和端口方向条件。该探针不更改 USB 控制寄存器。
 
 可用 USB 设备控制器建立后，使用 FunctionFS 运行有明确主机密钥授权的诊断 ADB。设备节点和授权配置放在临时 initramfs，避免挂载 userdata。首轮验收关注设备枚举和诊断连接，Android 启动与 UFS 留给后续阶段。

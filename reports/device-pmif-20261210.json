@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "device": "RMX2121CN",
+  "project": "20601",
+  "build": {
+    "actions_run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48537175385",
+    "revision": "e675e28e834494b2375928083228439ad3685bf3",
+    "release": "6.18.33-rmx2121-layout-phone-usb-probe",
+    "source_sha256": "7ce70605b40db0c68e7579fc00935b868ab8a7fff99a3ef0c3d4fc4d19904639",
+    "image_sha256": "87a6a7b62d316c5880eab63e234f9379b029a7c3879a2a0a959decab122a4097",
+    "partition_sha256": "7af1f9c1451bb1beb0b5581d29f37d53c239aa2908e3c364d248d39426b6c3ec"
+  },
+  "boot_readback_verified": true,
+  "physical_boot": {
+    "passed": true,
+    "console_sha256": "67a063e759cec3699bcf6c4442c77fa9d2d420fbdc95b17bd78293174ed0cfe1",
+    "reservation_match": 44,
+    "cpu_count": 8,
+    "pid1_idle": true,
+    "clocks": {
+      "sys_ck": true,
+      "rel_clk": true,
+      "pmic_ap": true
+    },
+    "pmif_init": "0x1",
+    "swinf2": "0x8441",
+    "dew": "0x5aa5",
+    "monitor": {
+      "family_hw_version": "0x5930",
+      "vusb_enabled": true,
+      "va09_enabled": true
+    },
+    "vusb_en0": 1,
+    "vusb_en1": 1,
+    "va09_en": 1,
+    "va09_sel": 2
+  },
+  "interpretation": [
+    "Stock 4.14 binds mt-pmic-pwrap with PMIF ARB v3. The older HAL guard used in the first USB run cannot determine firmware initialization.",
+    "PMIF was ready. The read test returned 0x5aa5 and HWCID identified MT6359P. Both live enable monitors were set. VA09 selector 2 corresponds to the nominal 800000 uV entry in the pinned ACK table. No voltage measurement was made.",
+    "The probe submitted reads and acknowledged their completion. It left PMIC settings unchanged. USB enumeration and Android on ACK remain untested in this build."
+  ],
+  "restore": {
+    "boot_sha256": "72a42c948b0d570ccdc009fdacc50523e8766dedc251270c44c96233a633e7d2",
+    "boot_dtbo_vbmeta_recovery_match_original": true,
+    "android": "17",
+    "kernel": "4.14.186+",
+    "boot_completed": true,
+    "verified_utc": "2026-12-10T11:47:50.294373+00:00"
+  }
+}
