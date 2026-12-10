@@ -25,7 +25,42 @@
  	persistent_ram_free(&cxt->cprz);
  
  	/* Free dump PRZs */
-@@ -726,6 +730,7 @@
+@@ -720,12 +724,42 @@
+ 	return 0;
+ }
+ 
++/*
++ * A short normal ring has start == size. A small error in either field
++ * can make the OEM reader discard every record before CRC recovery.
++ * Initialize a complete, slightly smaller ring with printable blanks.
++ * Its size stays fixed while the normal writer advances start from zero.
++ * Clear the unused physical tail too, in case a larger size is retained.
++ * Only called before registration on the two checked, ECC-free slots.
++ */
++static int rmx_prime_console(struct persistent_ram_zone *prz)
++{
++	static const char blank[256] = { [0 ... 254] = ' ', [255] = '\n' };
++	size_t left, chunk;
++	unsigned int pass;
++
++	if (!prz || prz->buffer_size != 0x40000 - 12)
++		return -EINVAL;
++
++	for (pass = 0; pass < 2; pass++) {
++		persistent_ram_zap(prz);
++		if (pass)
++			prz->buffer_size = 0x3c000;
++		for (left = prz->buffer_size; left; left -= chunk) {
++			chunk = min_t(size_t, left, sizeof(blank));
++			persistent_ram_write(prz, blank, chunk);
++		}
++	}
++	return 0;
++}
++
+ static int ramoops_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
  	struct ramoops_platform_data *pdata = dev->platform_data;
  	struct ramoops_platform_data pdata_local;
  	struct ramoops_context *cxt = &oops_cxt;
@@ -33,7 +68,7 @@
  	size_t dump_mem_sz;
  	phys_addr_t paddr;
  	int err = -EINVAL;
-@@ -782,10 +787,23 @@
+@@ -782,10 +816,23 @@
  	cxt->flags = pdata->flags;
  	cxt->ecc_info = pdata->ecc_info;
  
@@ -57,7 +92,7 @@
  	err = ramoops_init_przs("dmesg", dev, cxt, &cxt->dprzs, &paddr,
  				dump_mem_sz, cxt->record_size,
  				&cxt->max_dump_cnt, 0, 0);
-@@ -796,6 +814,17 @@
+@@ -796,6 +843,23 @@
  			       cxt->console_size, 0);
  	if (err)
  		goto fail_init;
@@ -70,6 +105,12 @@
 +			cxt->rmx_copy = NULL;
 +			goto fail_init;
 +		}
++		err = rmx_prime_console(cxt->cprz);
++		if (!err)
++			err = rmx_prime_console(cxt->rmx_copy);
++		if (err)
++			goto fail_init;
++		pr_info("RMX618_PAD: initialized 240 KiB console rings\n");
 +		pr_info("RMX618_MIRROR: two OEM console slots enabled\n");
 +	}
  

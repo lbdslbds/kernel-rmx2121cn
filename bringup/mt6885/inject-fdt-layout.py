@@ -53,7 +53,7 @@ def main():
             patch = str(HERE / "ramoops-mirror.patch")
             git("-c", "core.autocrlf=false", "apply", "--check", patch)
             git("-c", "core.autocrlf=false", "apply", patch)
-        if sha256((source / ram).read_bytes()).hexdigest() != "ff17a5a5f5dc27a3c7ded5901a7d966cabe6df36a38ccf6503c1d06feadf4b6a":
+        if sha256((source / ram).read_bytes()).hexdigest() != "4950a1239bcf38284ce6a079e16d076b8a4e9cf78af95abab4f0c659284def17":
             raise ValueError("Unexpected mirrored ramoops driver")
     if not args.verify_only:
         original = (source / SETUP).read_text()
