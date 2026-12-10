@@ -1,0 +1,35 @@
+name: ARM64 authenticated USB diagnostic init
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  init:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y adb busybox-static gcc libc6-dev libssl-dev openssl
+          cd bringup/usb-gadget
+          mkdir -p ../../artifacts
+          out=../../artifacts
+          gcc -O2 -Wall -Wextra -static -s phone-init.c diag-adb.c -lcrypto -pthread -ldl -o "$out/init"
+          cp "$(command -v busybox)" "$out/busybox"
+          for file in "$out/init" "$out/busybox"; do
+            readelf -h "$file" | grep AArch64
+            if readelf -l "$file" | grep INTERP; then exit 1; fi
+          done
+          gcc -O2 -Wall -Wextra -DTEST_STREAM test-adb-stream.c diag-adb.c -lcrypto -o "$RUNNER_TEMP/stream"
+          python3 test_adb_transport.py "$RUNNER_TEMP/stream"
+          dpkg-query -W busybox-static libssl-dev adb > "$out/packages.txt"
+          git rev-parse HEAD > "$out/revision.txt"
+          (cd "$out"; sha256sum init busybox packages.txt revision.txt > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rmx2121-usb-init-${{ github.run_id }}
+          path: artifacts/
+          retention-days: 14

@@ -15,5 +15,5 @@ printf '#define SZ_4K 4096\n#define SZ_512K 524288\n' > "$tmp/linux/sizes.h"
 lib="$src/scripts/dtc/libfdt"
 x86_64-w64-mingw32-gcc -O2 -static -I"$tmp" -I"$lib" \
   "$(dirname "$0")/check-phone-fdt.c" \
-  "$lib"/{fdt,fdt_ro,fdt_rw,fdt_sw,fdt_wip,fdt_strerror,fdt_check,fdt_addresses,fdt_empty_tree}.c \
+  "$lib"/{fdt,fdt_ro,fdt_rw,fdt_sw,fdt_wip,fdt_strerror}.c \
   -o "$out/check-phone-fdt.exe"

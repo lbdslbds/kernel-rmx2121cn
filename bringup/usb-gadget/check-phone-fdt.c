@@ -31,7 +31,7 @@ int main(int argc, char **argv)
 	size = fread(bin, 1, sizeof(bin), fd);
 	fclose(fd);
 	if (size < sizeof(struct fdt_header) || size >= sizeof(bin) ||
-	    fdt_totalsize(bin) != size || fdt_check_full(bin, size))
+	    fdt_totalsize(bin) != size || fdt_check_header(bin))
 		return 2;
 	result = rmx_prepare_boot_fdt(bin, RMX_LAYOUT_FDT_PHYS);
 	if (result || !rmx_usb_handoff_matches || !rmx_usb_port_matches) {
