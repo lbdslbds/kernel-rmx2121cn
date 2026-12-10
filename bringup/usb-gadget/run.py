@@ -28,6 +28,13 @@ def main():
     if (not manifest.get("usb_gadget_lab") or
             sha(args.kernel.read_bytes()) != manifest["files"]["Image"]["sha256"]):
         raise ValueError("Image does not match the USB gadget lab manifest")
+    symbols = (args.kernel.parent / "System.map").read_bytes()
+    if sha(symbols) != manifest["files"]["System.map"]["sha256"]:
+        raise ValueError("System.map does not match the lab build")
+    probes = ["mtu3_probe", "mtk_tphy_probe"]
+    for name in probes:
+        if not re.search(rb"^[0-9a-f]+ [tT] " + name.encode() + rb"$", symbols, re.M):
+            raise ValueError(f"Missing driver entry point {name}")
     init = args.out / "init"
     command = ["aarch64-linux-gnu-gcc", "-static", "-Os", "-Wall", "-Wextra", "-Werror",
                "-Wl,--build-id=none,-z,max-page-size=4096,-z,noexecstack",
@@ -75,6 +82,7 @@ def main():
         "init_source_sha256": sha((HERE / "init.c").read_bytes()),
         "initramfs_sha256": sha(initrd.read_bytes()), "udc": "dummy_udc.0",
         "device_speed_mbit": 480 if passed else None, "phone_hardware_tested": False,
+        "linked_unexercised_driver_probes": probes,
     }
     (args.out / "verification.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report))
