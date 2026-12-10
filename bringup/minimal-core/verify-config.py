@@ -8,7 +8,8 @@ import re
 
 ASSIGN = re.compile(r"(CONFIG_[A-Za-z0-9_]+)=(.*)")
 UNSET = re.compile(r"# (CONFIG_[A-Za-z0-9_]+) is not set")
-DEFINE = re.compile(r"^(?:menu)?config\s+([A-Za-z0-9_]+)\s*$", re.M)
+# Choice members (including security/Kconfig.hardening) can be indented.
+DEFINE = re.compile(r"^[ \t]*(?:menu)?config[ \t]+([A-Za-z0-9_]+)[ \t]*$", re.M)
 MTK = re.compile(r"(?:^|_)(?:MEDIATEK|MTK)(?:_|$)|(?:^|_)MT\d{2,}(?:_|$)")
 FRAMEWORKS = ["ARM_GIC", "ARM_GIC_V3", "ARM_GIC_V3_ITS", "ARM_GIC_V5", "ARM_AMBA",
               "ARM_PSCI_FW", "ARM_ARCH_TIMER", "OF", "OF_EARLY_FLATTREE", "OF_RESERVED_MEM",
