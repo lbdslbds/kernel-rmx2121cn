@@ -87,7 +87,7 @@ static int __init rmx_usb_power_readout(void)
 {
 	void __iomem *infra;
 	void __iomem *pwrap;
-	u32 gates;
+	u32 usb_gates, pmic_gates;
 
 	if (!rmx_usb_handoff_matches) {
 		pr_info("rmx-usb-power: firmware nodes do not match\n");
@@ -95,11 +95,17 @@ static int __init rmx_usb_power_readout(void)
 	}
 
 	infra = ioremap(0x10001000, SZ_4K);
-	if (infra) {
-		gates = readl(infra + 0xac);
-		pr_info("rmx-usb-power: sys_ck-enabled=%u rel_clk-enabled=%u\n",
-			!(gates & BIT(1)), !(gates & BIT(31)));
-		iounmap(infra);
+	if (!infra)
+		return 0;
+	pmic_gates = readl(infra + 0x90);
+	usb_gates = readl(infra + 0xac);
+	iounmap(infra);
+	pr_info("rmx-usb-power: sys_ck-enabled=%u rel_clk-enabled=%u pmic-ap-clock-enabled=%u\n",
+		!(usb_gates & BIT(1)), !(usb_gates & BIT(31)), !(pmic_gates & BIT(1)));
+
+	if (pmic_gates & BIT(1)) {
+		pr_info("rmx-usb-power: PMIC AP clock is gated\n");
+		return 0;
 	}
 
 	pwrap = ioremap(0x10026000, SZ_4K);

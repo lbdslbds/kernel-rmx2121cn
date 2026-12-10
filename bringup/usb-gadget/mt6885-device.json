@@ -49,6 +49,7 @@
     "wacs2_rdata_offset": "0xc24",
     "wacs2_vldclr_offset": "0xc28",
     "ack_mt6873_wacs2_cmd_offset": "0xc80",
+    "ap_infra_clock": {"oem_id": 3, "status_offset": "0x90", "bit": 1, "active_low": true},
     "resolved": false
   }
 }

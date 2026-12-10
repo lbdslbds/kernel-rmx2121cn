@@ -291,7 +291,10 @@ def collect_probe(path, ram, old, target_bases, predicted, expected_cma):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--image", type=Path, required=True)
+    placement = parser.add_mutually_exclusive_group(required=True)
+    placement.add_argument("--image", type=Path)
+    placement.add_argument("--reservations-only", action="store_true",
+                           help="Replay reservations without modeling a particular ACK Image")
     parser.add_argument("--probe-log", type=Path)
     parser.add_argument("--require-probe-match", action="store_true",
                         help="Require direct probe input, a successful replay, and the same addresses")
@@ -349,14 +352,6 @@ def main():
                 and probe["zmc_released_prefix_present_and_not_reserved"],
                 "the captured OEM memory contract didn't reproduce")
 
-    # Close the placement assumption explicitly: stock Image uses +0x80000,
-    # but the ACK binary is checked from its own ARM64 header.
-    offset, size, flags, image_hash = image_placement(args.image)
-    nominal_oem_address = range_pair(inputs["scenarios"]["normal_compiled_run5_414"]["image"]).start
-    header_compatible = nominal_oem_address >= offset and (nominal_oem_address - offset) % (2 << 20) == 0
-    ack_start = ram.start + offset
-    ack_image = Span(ack_start, ack_start + size)
-    ack_simulation = replay([ram], fixed, dynamic, [ack_image], "ack")
     for layout in old_layouts.values():
         require(layout == representative, "OEM layout varies across modeled inputs")
 
@@ -375,13 +370,6 @@ def main():
         "fixed_dt_regions": len(fixed), "dynamic_dt_requests": len(dynamic),
         "historic_measured_bases": target_bases, "oem_scenarios": scenarios,
         "oem_measured_preallocation_state": probe,
-        "with_ack_allocation_order_no_firmware": printable(ack_simulation),
-        "changed_model_bases": [key for key in candidate if candidate[key] != ack_simulation[key]["selected"]],
-        "kernel_image_placement": {"sha256": image_hash, "text_offset": hex(offset), "effective_size": size,
-                                   "flags": hex(flags), "oem_header_kernel_addr": hex(nominal_oem_address),
-                                   "oem_header_addr_satisfies_ack_alignment_if_used_verbatim": header_compatible,
-                                   "ack_aligned_model_image": ack_image.as_json(),
-                                   "lk_actual_placement_for_ack_observed": False},
         "qemu_fixed_window_candidate": {key: value.as_json() for key, value in candidate.items()},
         "candidate_zmc_kept_full": True, "candidate_zmc_bytes": candidate[ZMC].size,
         "candidate_zmc_prefix_reclaimed": False,
@@ -395,12 +383,36 @@ def main():
             "The fixture uses the twelve 4.14 probe bases only when --require-probe-match is supplied and passes. The QEMU fixture does not establish firmware ownership or certify a phone layout."
         ],
     }
+    summary = {"oem_observed_matches_per_scenario": len(target_bases), "scenarios": len(scenarios),
+               "model_only_bases": len(report["unmeasured_model_only_bases"])}
+    if args.image:
+        offset, size, flags, image_hash = image_placement(args.image)
+        nominal_oem_address = range_pair(inputs["scenarios"]["normal_compiled_run5_414"]["image"]).start
+        header_compatible = nominal_oem_address >= offset and (nominal_oem_address - offset) % (2 << 20) == 0
+        ack_start = ram.start + offset
+        ack_image = Span(ack_start, ack_start + size)
+        ack_simulation = replay([ram], fixed, dynamic, [ack_image], "ack")
+        # Keep the original field order because the model is also an artifact input.
+        keys = list(report)
+        position = keys.index("qemu_fixed_window_candidate")
+        result = {
+            "with_ack_allocation_order_no_firmware": printable(ack_simulation),
+            "changed_model_bases": [key for key in candidate if candidate[key] != ack_simulation[key]["selected"]],
+            "kernel_image_placement": {"sha256": image_hash, "text_offset": hex(offset), "effective_size": size,
+                                       "flags": hex(flags), "oem_header_kernel_addr": hex(nominal_oem_address),
+                                       "oem_header_addr_satisfies_ack_alignment_if_used_verbatim": header_compatible,
+                                       "ack_aligned_model_image": ack_image.as_json(),
+                                       "lk_actual_placement_for_ack_observed": False},
+        }
+        report = {**{key: report[key] for key in keys[:position]}, **result,
+                  **{key: report[key] for key in keys[position:]}}
+        summary["ack_changed_model_bases"] = len(report["changed_model_bases"])
+        summary["old_header_addr_compatible_with_ack"] = header_compatible
+    else:
+        report["mode"] = "source-based replay of measured fixed reservations"
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"oem_observed_matches_per_scenario": len(target_bases),
-                      "scenarios": len(scenarios), "model_only_bases": len(report["unmeasured_model_only_bases"]),
-                      "ack_changed_model_bases": len(report["changed_model_bases"]),
-                      "old_header_addr_compatible_with_ack": header_compatible}))
+    print(json.dumps(summary))
 
 
 if __name__ == "__main__":
