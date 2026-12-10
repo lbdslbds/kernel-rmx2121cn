@@ -1,0 +1,43 @@
+name: ACK 6.18 FunctionFS USB loopback - QEMU only
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  functionfs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TZ: UTC
+      LC_ALL: C.UTF-8
+      GIT_TERMINAL_PROMPT: "0"
+      JOBS: "4"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install ARM64 build and QEMU tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            bc bison build-essential ca-certificates clang flex git gzip \
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross linux-libc-dev-arm64-cross \
+            libelf-dev libssl-dev lld llvm python3 qemu-system-arm
+      - name: Build ACK with a virtual USB controller and FunctionFS
+        run: RMX_USB_GADGET_LAB=1 bash scripts/build-minimal-ack.sh
+      - name: Enumerate and exchange a USB bulk payload
+        run: |
+          python3 bringup/usb-gadget/run.py \
+            --kernel artifacts/minimal-ack-usb-gadget/kernel/Image --out artifacts/usb-gadget-qemu
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rmx2121-usb-gadget-QEMU-only-${{ github.run_id }}
+          path: |
+            artifacts/minimal-ack-usb-gadget/
+            artifacts/usb-gadget-qemu/
+          retention-days: 14
+          if-no-files-found: warn

@@ -6,10 +6,16 @@ umask 022
 project_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 inputs="$project_dir/bringup/minimal-core"
 layout="${RMX_FDT_LAYOUT:-}"
+gadget_lab="${RMX_USB_GADGET_LAB:-0}"
 case "$layout" in
   "") artifact_root="$project_dir/artifacts/minimal-ack" ;;
   phone|qemu) artifact_root="$project_dir/artifacts/minimal-ack-layout-$layout" ;;
   *) printf '%s\n' 'Invalid measured device-tree layout mode.' >&2; exit 2 ;;
+esac
+case "$gadget_lab:$layout" in
+  0:*) ;;
+  1:) artifact_root="$project_dir/artifacts/minimal-ack-usb-gadget" ;;
+  *) printf '%s\n' 'The USB gadget lab uses its own QEMU build without a board FDT.' >&2; exit 2 ;;
 esac
 diagnostics="$artifact_root/diagnostics"
 kernel_outputs="$artifact_root/kernel"
@@ -73,6 +79,12 @@ git -C "$source_dir" status --porcelain > "$diagnostics/source-status-before.txt
 [[ ! -s "$diagnostics/source-status-before.txt" ]]
 python3 "$inputs/source-patches.py" --source "$source_dir" \
   --patches "$project_dir/patches/minimal-ack" --diagnostics "$diagnostics"
+if [[ "$gadget_lab" == 1 ]]; then
+  bash "$source_dir/scripts/kconfig/merge_config.sh" -m -O "$task_temp" \
+    "$diagnostics/requested.config" "$project_dir/bringup/usb-gadget/lab.config"
+  sed 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-rmx2121-usb-gadget-lab"/' \
+    "$task_temp/.config" > "$diagnostics/requested.config"
+fi
 if [[ -n "$layout" ]]; then
   layout_model="$project_dir/artifacts/boot-contract/memory/model.json"
   layout_installer="$project_dir/bringup/mt6885/inject-fdt-layout.py"
@@ -138,19 +150,21 @@ python3 "$inputs/source-patches.py" --source "$source_dir" \
   --patches "$project_dir/patches/minimal-ack" --diagnostics "$diagnostics" --verify-only
 cp "$inputs/target.json" "$kernel_outputs/target.json"
 cat > "$kernel_outputs/DO-NOT-FLASH.txt" <<'EOF'
-Experimental minimal ACK ARM64 core for CI/QEMU only.
+Experimental minimal ACK ARM64 core.
 NOT an Android-compatible kernel. NOT a phone boot image. DO NOT FLASH.
-No block, network, USB, MMC/UFS or loadable-module support is intended.
-Generic architecture/OF/reserved-memory frameworks remain active.
+The build manifest records the enabled footprint of this variant.
 No phone testing is performed or authorized by this workflow.
 EOF
-python3 - "$kernel_outputs" "$diagnostics" "$layout" <<'PY'
+python3 - "$kernel_outputs" "$diagnostics" "$layout" "$gadget_lab" <<'PY'
 import gzip, hashlib, json, pathlib, re, struct, sys
 out, diag = map(pathlib.Path, sys.argv[1:3])
 layout = sys.argv[3]
+gadget_lab = sys.argv[4] == '1'
 target = json.loads((out / 'target.json').read_text())
 release = (out / 'kernelrelease.txt').read_text().strip()
 expected = f"6.18.33-rmx2121-layout-{layout}" if layout else target['expected_kernel_release']
+if gadget_lab:
+    expected = "6.18.33-rmx2121-usb-gadget-lab"
 assert release == expected, release
 image = (out / 'Image').read_bytes()
 assert len(image) >= 64 and image[56:60] == b'ARMd'
@@ -171,6 +185,8 @@ manifest = {'schema_version': 1, 'not_for_flashing': True, 'phone_boot_tested': 
             'toolchain_policy': target['toolchain_policy']}
 if layout:
     manifest['measured_fdt_layout'] = json.loads((diag / 'measured-fdt-inputs.json').read_text())
+if gadget_lab:
+    manifest['usb_gadget_lab'] = True
 (out / 'build-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
 with (out / 'SHA256SUMS').open('w') as stream:
     for path in sorted(out.iterdir()):
