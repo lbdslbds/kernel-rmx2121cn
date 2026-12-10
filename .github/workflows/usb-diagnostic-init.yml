@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   init:
     runs-on: ubuntu-24.04-arm
@@ -13,7 +14,14 @@ jobs:
           persist-credentials: false
       - run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y adb busybox-static gcc libc6-dev libssl-dev openssl
+          sudo apt-get install --no-install-recommends -y adb busybox-static gcc libc6-dev libssl-dev openssl qemu-system-arm
+      - name: Fetch the hash-pinned dummy USB lab kernel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 48541406606 -n rmx2121-usb-gadget-QEMU-only-48541406606 -D "$RUNNER_TEMP/lab"
+      - name: Test the adb client and the ARM64 FunctionFS transport
+        run: |
           cd bringup/usb-gadget
           mkdir -p ../../artifacts
           out=../../artifacts
@@ -25,9 +33,11 @@ jobs:
           done
           gcc -O2 -Wall -Wextra -DTEST_STREAM test-adb-stream.c diag-adb.c -lcrypto -o "$RUNNER_TEMP/stream"
           python3 test_adb_transport.py "$RUNNER_TEMP/stream"
+          gcc -O2 -Wall -Wextra -static -s qemu-adb-host.c -lcrypto -pthread -ldl -o "$RUNNER_TEMP/host"
+          python3 qemu_adb.py "$RUNNER_TEMP/lab/minimal-ack-usb-gadget/kernel/Image" "$out" "$RUNNER_TEMP/host"
           dpkg-query -W busybox-static libssl-dev adb > "$out/packages.txt"
           git rev-parse HEAD > "$out/revision.txt"
-          (cd "$out"; sha256sum init busybox packages.txt revision.txt > SHA256SUMS)
+          (cd "$out"; sha256sum init busybox packages.txt revision.txt usb-test.json > SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: rmx2121-usb-init-${{ github.run_id }}
