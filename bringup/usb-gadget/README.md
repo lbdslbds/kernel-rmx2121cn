@@ -1,5 +1,7 @@
 # ACK 6.18 USB 诊断
 
+真机 USB2 驱动、启动检查、会话设置和认证 Shell 见[真机接入说明](DEVICE.md)。下文保留早期虚拟控制器实验和硬件取样依据。
+
 在 GitHub Actions 运行 **ACK 6.18 FunctionFS USB loopback - QEMU only**。它在固定 ACK 上启用虚拟 USB 主机与设备控制器，创建一个 FunctionFS 功能，用同一个 QEMU 客体里的 USB 主机驱动执行枚举、接口声明、bulk OUT 和 bulk IN。收到的回环数据必须逐字节符合预期。测试使用合成的 USB 功能，模拟端点不访问手机。
 
 2026-12-10 的云端运行通过 480 Mbit/s 枚举与 FunctionFS 双向传输。首次测试的端点反查失败，后续采用 `FUNCTIONFS_ENDPOINT_DESC` 获取配置后的端点地址。成功运行的控制台 SHA-256 为 `c7bdd23a4e135e1facf9b221ef1f2762549e472767b3ec350ad8880470131075`。[QEMU 通过记录](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48530987403)
@@ -56,6 +58,6 @@ python3 bringup/usb-gadget/recover_snapshot.py console-ramoops
 
 原厂设备树把 256 字节的 IPPC 全部包含在 MAC 的 12 KiB 区间内，PHY 节点还重复列出 IPPC。原厂平台代码用 `devm_ioremap` 映射 IPPC。固定 ACK 的 [平台驱动](https://android.googlesource.com/kernel/common/+/846dd6f9b6c61b6aa95e141455ce8f0ea44b29ef/drivers/usb/mtu3/mtu3_plat.c)和[设备端驱动](https://android.googlesource.com/kernel/common/+/846dd6f9b6c61b6aa95e141455ce8f0ea44b29ef/drivers/usb/mtu3/mtu3_core.c)分别用 `devm_platform_ioremap_resource_byname` 申请 IPPC 和 MAC。直接复制原厂范围会产生资源冲突风险。
 
-在仓库根目录运行 `python3 bringup/usb-gadget/check_mtu3_resources.py running-device-tree.dtb` 可离线核对。候选方案将 MAC 限于 `[0x11201000, 0x11203e00)`，由控制器单独管理 `[0x11203e00, 0x11203f00)` 的 IPPC。末尾 256 字节暂不分配。该范围覆盖当前三处 MAC 探针读数。启用驱动前还需核对所有设备端访问、PHY 子节点、时钟和供电来源。原树缺少 ACK 请求的 `vusb33-supply` 描述。中断为高电平 SPI 96，原名 `ssusb_mac`，ACK 优先按 `device` 查找，也能回退到索引零。检查工具不修改设备树。
+在仓库根目录运行 `python3 bringup/usb-gadget/check_mtu3_resources.py running-device-tree.dtb` 可离线核对。真机适配将 MAC 限于 `[0x11201000, 0x11203e00)`，由控制器单独管理 `[0x11203e00, 0x11203f00)` 的 IPPC。末尾 256 字节暂不分配。该范围覆盖当前三处 MAC 探针读数。诊断配置只启用一个 USB2 PHY 子节点，沿用固件开启的时钟和供电。原树缺少 ACK 请求的 `vusb33-supply` 描述。中断为高电平 SPI 96，原名 `ssusb_mac`，ACK 优先按 `device` 查找，也能回退到索引零。检查工具不修改设备树。
 
-可用 USB 设备控制器建立后，使用 FunctionFS 运行有明确主机密钥授权的诊断 ADB。设备节点和授权配置放在临时 initramfs，避免挂载 userdata。首轮验收关注设备枚举和诊断连接，Android 启动与 UFS 留给后续阶段。
+诊断镜像使用 FunctionFS 和固定主机公钥。设备节点和授权配置放在临时 initramfs，未挂载 userdata。Android 启动与 UFS 仍待移植。

@@ -27,6 +27,20 @@ class Stages(unittest.TestCase):
     def test_bad_crc(self):
         self.assertEqual(recover_stages((PREFIX + b"init            :00000001:00000000\n") * 31)["stages"], [])
 
+    def test_kernel_readback_with_zero_and_unsigned_values(self):
+        # Keep a measured zero distinct from an absent counter. The console
+        # may wrap between kernel sampling and a later FunctionFS event.
+        pairs = [("mac-active", 1), ("irq-count", 0), ("irq-levels", 0x81000000),
+                 ("connect-power", 0x60e1), ("udc-bound", 1)]
+        log = b"".join(batch(k, v) for k, v in pairs)
+        r = recover_stages(log[71:] + log[:71])
+        self.assertFalse(r["chronological_order_known"])
+        self.assertEqual({(s["name"], s["value"]) for s in r["stages"]}, set(pairs))
+
+    def test_distinct_values_are_not_silently_collapsed(self):
+        r = recover_stages(batch("irq-count", 10) + batch("irq-count", 11))
+        self.assertEqual([s["value"] for s in r["stages"]], [10, 11])
+
 
 if __name__ == "__main__":
     unittest.main()

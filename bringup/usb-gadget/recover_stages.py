@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Recover CRC-checked PID 1 milestones from one possibly rotated console."""
+"""Recover CRC-checked PID 1 and MTU3 records from one possibly rotated console."""
 import argparse
 import hashlib
 import json

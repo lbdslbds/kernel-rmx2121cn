@@ -1,0 +1,188 @@
+{
+  "schema_version": 1,
+  "device": "RMX2121CN",
+  "date": "2026-12-10",
+  "branch": "android17-6.18",
+  "ack_revision": "846dd6f9b6c61b6aa95e141455ce8f0ea44b29ef",
+  "diagnostic_init_actions": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48552565319",
+  "diagnostic_init_revision": "717c64916321fcf28b32278d51d5d08c770b155a",
+  "qemu_kernel_actions": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48551654714",
+  "outcome": "USB2 high-speed enumeration and authenticated diagnostic shell observed on physical hardware. The diagnostic system reboots periodically.",
+  "interpretation": [
+    "Both trials used the same ARM64 init. The first reached the pullup request without observed host enumeration. The second changed both PHY and MAC session inputs. Their individual effects remain untested.",
+    "Each trial describes a temporary boot image. The phone can restart multiple times with that image. Live host samples and final recovery logs can come from different starts.",
+    "Each console was acquired twice and compared with the pre-test baseline. CRC arrays list distinct observed values, without ordering. Both final consoles agreed, with 31 intact copies per record.",
+    "The configured value is the bulk OUT maximum packet size in bytes. High-speed describes link negotiation. The transfer checks are content comparisons.",
+    "The initial overlapping shell checks included one unsuccessful zero-payload check. Its cause was not isolated. The single-stream retest checked every byte of 20 responses.",
+    "Recovery also reported an invalid 64 KiB persistent buffer. Both 240 KiB console captures were independently readable."
+  ],
+  "second_trial_phy_readback": {
+    "dtm0": "0x02000000",
+    "dtm1": "0x00003424"
+  },
+  "trials": [
+    {
+      "kernel_actions": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48551663585",
+      "kernel_source_revision": "7e389164932060ffbf5e02f6fc06e9132deb01c7",
+      "cabled_session_override": false,
+      "recovered_console_count": 2,
+      "new_crc_records": {
+        "init": [
+          1
+        ],
+        "udc-bound": [
+          1
+        ],
+        "udc-found": [
+          1
+        ]
+      },
+      "pullup_request_logged": true,
+      "windows": {
+        "samples": 1,
+        "matching_product_seen": false,
+        "diagnostic_serial_seen": false,
+        "winusb_ok": false
+      },
+      "diagnostic_adb": {
+        "device_state_seen": false,
+        "shell_verified": false
+      },
+      "restore": {
+        "boot_only_written_and_read_back": true,
+        "boot_dtbo_vbmeta_recovery_match": true,
+        "android": "17",
+        "kernel": "4.14.186+",
+        "boot_completed": true,
+        "verified_utc": "2026-12-10T13:21:13.004717+00:00"
+      }
+    },
+    {
+      "kernel_actions": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48555776526",
+      "kernel_source_revision": "fd7460bf4e8871c94fb060fb9a6e7023bbfc2b27",
+      "cabled_session_override": true,
+      "recovered_console_count": 2,
+      "new_crc_records": {
+        "authorized": [
+          1
+        ],
+        "cnxn": [
+          0
+        ],
+        "configured": [
+          512
+        ],
+        "connect-power": [
+          25825
+        ],
+        "init": [
+          1
+        ],
+        "ippc-otg": [
+          373298880
+        ],
+        "ippc-u2": [
+          72
+        ],
+        "irq-count": [
+          75
+        ],
+        "irq-enable": [
+          55
+        ],
+        "irq-levels": [
+          51
+        ],
+        "irq-pending": [
+          0
+        ],
+        "mac-active": [
+          1
+        ],
+        "mac-conf": [
+          469762051
+        ],
+        "mac-devctl": [
+          153
+        ],
+        "mac-misc": [
+          2147483651
+        ],
+        "mac-power": [
+          25841
+        ],
+        "udc-bound": [
+          1
+        ],
+        "udc-found": [
+          1
+        ],
+        "usb2-events": [
+          4
+        ]
+      },
+      "pullup_request_logged": true,
+      "windows": {
+        "samples": 40,
+        "matching_product_seen": true,
+        "diagnostic_serial_seen": true,
+        "winusb_ok": true
+      },
+      "diagnostic_adb": {
+        "device_state_seen": true,
+        "shell_verified": true,
+        "kernel": "6.18.33-rmx2121-usb-device",
+        "uid": 2000,
+        "uid_rechecked": true,
+        "high_speed": true,
+        "configured": true,
+        "mtu3_driver": true,
+        "phy_driver": true,
+        "echo_passes": 5,
+        "zero_bytes_8192": true,
+        "pattern_bytes_8192": true,
+        "request_digest_verified": true,
+        "gid": 2000,
+        "effective_capabilities": 0,
+        "no_new_privs": true,
+        "irq_before_after": [
+          457,
+          691
+        ],
+        "host_key_note": "The first running adb server used a different keystore and showed unauthorized. The current user server authenticated against the pinned public key.",
+        "first_parallel_zero_check_passed": false,
+        "serialized_retest": {
+          "bytes_each": 8192,
+          "zero_passes": 10,
+          "pattern_passes": 10
+        },
+        "stability": {
+          "uptime_seconds_across_disconnect": [
+            28.14,
+            6.36
+          ],
+          "period_seconds_approx": 48,
+          "cause": "Unknown. A watchdog is a hypothesis. No intact panic marker in the captured consoles."
+        }
+      },
+      "restore": {
+        "boot_only_written_and_read_back": true,
+        "boot_dtbo_vbmeta_recovery_match": true,
+        "android": "17",
+        "kernel": "4.14.186+",
+        "boot_completed": true,
+        "verified_utc": "2026-12-10T13:39:24.089276+00:00"
+      }
+    }
+  ],
+  "limits": {
+    "android_userspace_on_ack_tested": false,
+    "android_adbd_tested": false,
+    "root_shell": false,
+    "storage_enabled": false,
+    "continuous_connection_stable": false,
+    "unplug_role_switch_tested": false,
+    "watchdog_driver_enabled": false
+  },
+  "next": "Capture the bootloader reset reason on the next automatic restart before the diagnostic bootargs replace it. Check hardware watchdog state read-only and correlate with uptime before changing timeout handling."
+}

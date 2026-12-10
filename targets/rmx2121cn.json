@@ -24,7 +24,7 @@
   },
   "target": {
     "android_kernel_branch": "android17-6.18",
-    "board_port_status": "measured_ack618_device_pid1_pmif_usb_snapshot_verified_enumeration_pending"
+    "board_port_status": "measured_ack618_usb2_high_speed_diagnostic_adb_verified_periodic_reboot"
   },
   "verification": {
     "hardware_evidence": "USB device observations and normal-boot diagnostic FDT, 2026-10-28",
@@ -58,7 +58,7 @@
     "warm_reboot_pstore_marker_retrieval_success": true,
     "warm_reboot_pstore_scope": "run5 kernel4.14.186 to bootloader to original recovery",
     "bootloader_dt_report": "reports/bootloader-dt-20261031.json",
-    "original_android_last_checked_utc": "2026-12-10T12:42:49.452435+00:00",
+    "original_android_last_checked_utc": "2026-12-10T13:39:24.089276+00:00",
     "minimal_ack_build_success": true,
     "minimal_ack_qemu_success": true,
     "minimal_ack_kernel_release": "6.18.33-rmx2121-minimal-core",
@@ -83,7 +83,13 @@
     "measured_ack_usb_port_values_verified": true,
     "usb_drivers_qemu_report": "reports/usb-drivers-qemu-20261210.json",
     "usb_snapshot_qemu_report": "reports/usb-snapshot-qemu-20261210.json",
-    "measured_ack_usb_enumeration_success": null,
-    "measured_ack_android_boot_success": null
+    "measured_ack_usb_enumeration_success": true,
+    "measured_ack_android_boot_success": null,
+    "measured_ack_usb_adb_report": "reports/device-usb-adb-20261210.json",
+    "measured_ack_usb_speed": "high-speed",
+    "measured_ack_diagnostic_adb_shell_uid": 2000,
+    "measured_ack_diagnostic_adb_success": true,
+    "measured_ack_diagnostic_continuous_connection_stable": false,
+    "measured_ack_diagnostic_reset_cause": null
   }
 }

@@ -4,11 +4,13 @@
 
 ## 已完成的验证
 
-2026-12-10，**首次从真机恢复完整的 USB 端口快照**。调整双控制台布局后，原 recovery 导出一份 240 KiB 日志。63 份记录均有损坏，按位表决恢复的 19 个寄存器值通过 CRC32 和独立复核。MTU3 报告收发端点各 8 个。采样时 PHY 强制挂起，设备软连接关闭。后续需接入 USB2 PHY 与设备端驱动，验证主机枚举。测试后原 boot、dtbo、vbmeta 和 recovery 回读均匹配，原 Android 17 已完成启动。[真机实测](reports/device-usb-pad-20261210.json) · [日志恢复与驱动接入](bringup/usb-gadget/README.md)
+2026-12-10，**ACK 6.18.33 已在 RMX2121CN 真机完成 USB 2.0 高速枚举，并打通认证诊断 ADB Shell**。手机端确认 T-PHY 和 MTU3 已绑定，Windows 使用 WinUSB。Shell 以 UID 2000 运行，串行复测的 20 份 8192 字节数据全部匹配。诊断系统约每 48 秒重启一次，原因待查。完整 Android 和长期连接仍待验证。两轮均已恢复原 boot，最后确认 Android 17 正常启动。[真机实测](reports/device-usb-adb-20261210.json) · [接入说明和限制](bringup/usb-gadget/DEVICE.md) · [内核构建](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48555776526)
+
+2026-12-10，**首次从真机恢复完整的 USB 端口快照**。调整双控制台布局后，原 recovery 导出一份 240 KiB 日志。63 份记录均有损坏，按位表决恢复的 19 个寄存器值通过 CRC32 和独立复核。MTU3 报告收发端点各 8 个。采样时 PHY 强制挂起，设备软连接关闭。这轮只读取了固件交接状态。测试后原 boot、dtbo、vbmeta 和 recovery 回读均匹配，原 Android 17 已完成启动。[真机实测](reports/device-usb-pad-20261210.json) · [日志恢复与驱动接入](bringup/usb-gadget/README.md)
 
 2026-12-10，**ACK 6.18.33 首次在 RMX2121CN 启动至诊断 PID 1**。8 个 CPU 启动，12 个动态保留区与 4.14 实测地址一致，44 个启用区域与 QEMU 的范围和 `no-map` 标志一致。原 recovery 成功取回 ramoops。测试后原 boot 完整读回一致，Android 17 正常开机。6.18 的 Android 启动和外设驱动是后续工作。[真机报告](reports/device-ack618-20261210.json) · [云端和离线报告](reports/boot-memory-qemu-20261210.json)
 
-6.18 真机已通过 PMIF v3 通信自检，识别到 MT6359P。两路 USB 时钟和 PMIC AP 时钟已开启，VUSB、VA09 的使能监视位均为 1。测试后已恢复原 boot，Android 17 正常开机。QEMU 已通过 USB 2.0 高速枚举及 FunctionFS 双向传输，真机枚举和 ADB 仍待验证。[PMIF 真机报告](reports/device-pmif-20261210.json) · [USB 适配记录](bringup/usb-gadget/README.md) · [云端 USB 回归](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48530987403)
+6.18 真机已通过 PMIF v3 通信自检，识别到 MT6359P。两路 USB 时钟和 PMIC AP 时钟已开启，VUSB、VA09 的使能监视位均为 1。测试后已恢复原 boot，Android 17 正常开机。QEMU 已通过 USB 2.0 高速枚举及 FunctionFS 双向传输。[PMIF 真机报告](reports/device-pmif-20261210.json) · [USB 适配记录](bringup/usb-gadget/README.md) · [云端 USB 回归](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48530987403)
 
 2026-12-09，4.14 探针在 RMX2121CN 确认了 DTBO 第 5 项、LK 交付 FDT 的物理起址和 12 个动态保留内存的实际地址。探针结束后恢复原 boot，Android 17 正常启动。6.18 诊断适配沿用原基础 DT 表和 DTBO，以实测地址固定保留区。[真机报告](reports/boot-memory-device-20261209.json) · [接入说明](bringup/mt6885/BOOT_CONTRACT.md)
 
