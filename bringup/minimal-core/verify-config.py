@@ -101,7 +101,8 @@ def main():
                                      "enabled_mediatek_named_symbols": selected_mtk})
         if args.usb_device:
             required = ("USB_MTU3", "USB_MTU3_GADGET", "PHY_MTK_TPHY", "GENERIC_PHY",
-                        "USB_CONFIGFS_F_FS", "REGULATOR_FIXED_VOLTAGE", "DEVTMPFS", "FUTEX")
+                        "USB_CONFIGFS_F_FS", "REGULATOR_FIXED_VOLTAGE", "DEVTMPFS", "FUTEX",
+                        "ZONE_DMA", "ZONE_DMA32", "SWIOTLB")
             forbidden = ("USB_DUMMY_HCD", "USB_MTU3_HOST", "USB_MTU3_DUAL_ROLE", "BLOCK",
                          "NET", "MODULES", "DEVMEM", "USB_STORAGE", "USB_XHCI_HCD")
             if (args.usb_gadget_lab or any(actual.get("CONFIG_" + n) != "y" for n in required)
