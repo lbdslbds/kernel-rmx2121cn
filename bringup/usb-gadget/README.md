@@ -10,6 +10,8 @@
 
 原厂驱动同时启用 `vusb` 和 `va09`。固定 ACK 的 MT6359 regulator 已有这两路电源，MT6885 PMIC wrapper 仍需要适配。MT6873 的 WACS2 命令寄存器为 `0xc80`，MT6885 为 `0xc20`，初始化状态、数据和有效位清除寄存器也需要按 MT6885 核对。USB 驱动接入时应先验证确实获得这两路电源和两个时钟，随后再验证 PHY 供电、Type-C 设备角色以及 USB 枚举。
 
+原厂日志确认 Type-C 芯片是 MT6360，TCPC 使用 I²C 地址 `0x4e`。固定 ACK 已含 MT6360 TCPCI，驱动从 MT6360 MFD 父设备取得 regmap，父设备绑定示例使用 `0x34`。需要将原厂独立 TCPC 节点和板级 IRQ 迁到现有 MFD 结构，并先适配 MT6885 的 I²C5 与中断来源。[固定 ACK 驱动](https://android.googlesource.com/kernel/common/+/846dd6f9b6c61b6aa95e141455ce8f0ea44b29ef/drivers/usb/typec/tcpm/tcpci_mt6360.c) · [设备树绑定](https://android.googlesource.com/kernel/common/+/846dd6f9b6c61b6aa95e141455ce8f0ea44b29ef/Documentation/devicetree/bindings/usb/mediatek%2Cmt6360-tcpc.yaml)
+
 在 DTBO 工作流选择 `phone_usb_probe_only` 可单独编译 `phone-usb-probe`。这个诊断内核先匹配原 FDT 的时钟、PMIC wrapper 和 PMIC 节点，再读取时钟门控状态。只有 PMIC AP 时钟已打开、固件已初始化 WACS2 且只读测试值正确时，探针才读取 MT6359 系列的 `vusb` 和 `va09` 状态。命令通道仅发起读取并清除读取完成状态；电源和时钟设置由原固件保持。真机测试需要从原 recovery 取回 ramoops。
 
 独立探针编译、搬移封装和 RAM 诊断 initramfs 均已通过，本地已保留可审计的 boot v2 候选镜像。供电读取、真机 USB 枚举和 ADB 仍待设备测试。[独立探针编译](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48530479099) · [DTBO 与内存回归](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48530001355)

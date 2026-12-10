@@ -38,6 +38,11 @@
     "va09": {"pmic": "MT6359", "min_microvolt": 800000, "max_microvolt": 1200000},
     "vendor_role_provider": "/extcon_usb",
     "board_type_c": "/i2c5@11F00000/usb_type_c@4e",
+    "stock_type_c_chip_identified_in_log": "MT6360",
+    "stock_tcpc_i2c_address": "0x4e",
+    "ack_tcpc_expected_parent_i2c_address": "0x34",
+    "ack_tcpc_compatible": "mediatek,mt6360-tcpc",
+    "i2c_controller_compatible": "mediatek,i2c",
     "vendor_controller_requires_both_supplies": true,
     "stock_type_c_role_sequencing_requires_review": true
   },
