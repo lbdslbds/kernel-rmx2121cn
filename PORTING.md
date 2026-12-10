@@ -55,7 +55,7 @@
 | 时钟、电源域 | CCF、MediaTek clock 辅助代码、reset、genpd | PLL/mux/gate 表、父子关系、ID、总线保护与上电时序；将旧 `clk-mt6885-pg.c` 的硬件逻辑接入现有框架 |
 | Pinctrl / GPIO / EINT | MediaTek Paris、GPIO、irqdomain | MT6885 pin bank、mux、pull、drive、EINT 和板级状态；已有 MT6893 不等于 MT6885 可直接套用 |
 | PMIC | MT6359P regulator、MT6360 MFD 及子设备已有实现 | 实际总线、regmap、IRQ、供电约束与辅助 PMIC；原厂电量算法、VOOC 和充电策略另行迁移 |
-| USB 诊断 | MediaTek MTU3、USB gadget、FunctionFS | 原厂日志显示 `musb-hdrc` 由 `mtu3_phone` 提供，绑定到 `mediatek,mt6885-mtu3`。先核对 `0x11201000` 设备控制器、`0x11203e00` IPPC、MT6885 PHY、两路时钟和 Type-C 角色，再验证 USB 2.0 设备枚举 |
+| USB 诊断 | MediaTek MTU3、USB gadget、FunctionFS | QEMU 已通过 480 Mbit/s 枚举和双向传输。真机优先验证 MT6885 PMIC、PHY、两个时钟和 Type-C 角色，再接诊断 ADB。[USB 诊断与探针](bringup/usb-gadget/README.md) |
 | UFS | UFSHCD、SCSI、blk-mq、MediaTek host 框架 | MT6885 PHY/UniPro、quirks、SMC、电源与 crypto；现有 host 匹配表不能证明 MT6885 支持完整 |
 | IOMMU / SMI | MediaTek IOMMU、DMA API、MT6893 的 34 位支持可参考 | MT6885 LARB/port、bank、IOVA、保留区、失效与 fault 处理；必须按实际硬件核对 |
 | TEE | SMCCC、共享内存等基础设施 | 保留 Trustonic 500 secure-world 协议，迁移 MobiCoreDriver 的 SMC、IRQ、缓存同步、节点及 compat ioctl；OP-TEE 不能自动替换现有固件 |
