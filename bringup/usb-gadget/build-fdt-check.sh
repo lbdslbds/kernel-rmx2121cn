@@ -13,7 +13,9 @@ touch "$tmp/rmx2121-usb-snapshot.h" "$tmp/rmx2121-usb-power-readout.h"
 echo '#include <libfdt.h>' > "$tmp/linux/libfdt.h"
 printf '#define SZ_4K 4096\n#define SZ_512K 524288\n' > "$tmp/linux/sizes.h"
 lib="$src/scripts/dtc/libfdt"
+sources=("$(dirname "$0")/check-phone-fdt.c"
+         "$lib"/{fdt,fdt_ro,fdt_rw,fdt_sw,fdt_wip,fdt_strerror}.c)
+cc -O2 -I"$tmp" -I"$lib" "${sources[@]}" -o "$tmp/check"
+"$tmp/check" --self-test
 x86_64-w64-mingw32-gcc -O2 -static -I"$tmp" -I"$lib" \
-  "$(dirname "$0")/check-phone-fdt.c" \
-  "$lib"/{fdt,fdt_ro,fdt_rw,fdt_sw,fdt_wip,fdt_strerror}.c \
-  -o "$out/check-phone-fdt.exe"
+  "${sources[@]}" -o "$out/check-phone-fdt.exe"

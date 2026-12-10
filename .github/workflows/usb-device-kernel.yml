@@ -30,7 +30,7 @@ jobs:
           python3 -B -m unittest discover -s bringup/usb-gadget
           bash scripts/build-minimal-ack.sh
           kernel=artifacts/minimal-ack-layout-phone-usb-probe/kernel
-          for symbol in mtu3_probe mtk_tphy_probe rmx_mtu3_allowed; do
+          for symbol in mtu3_probe mtk_tphy_probe rmx_mtu3_allowed rmx_rgu_probe rgu_ping; do
             grep -w "$symbol" "$kernel/System.map"
           done
           python3 bringup/mt6885/build-relocation-probe.py --image "$kernel/Image" \

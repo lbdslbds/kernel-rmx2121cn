@@ -46,7 +46,9 @@ def main():
         device_header = SETUP.with_name("rmx2121-usb-device-fdt.h")
         drivers = tuple(Path("drivers/usb/mtu3", name) for name in ("mtu3_plat.c", "mtu3_core.c"))
         drivers += (Path("drivers/phy/mediatek/phy-mtk-tphy.c"),)
-        inputs += (device_header, *drivers)
+        wdt = Path("drivers/watchdog/rmx-inherited.c")
+        make = wdt.with_name("Makefile")
+        inputs += (device_header, *drivers, wdt, make)
 
     def git(*command):
         return subprocess.check_output(["git", "-C", str(source), *command])
@@ -78,6 +80,11 @@ def main():
                     raise ValueError("USB driver input differs from the pinned checkout")
             git("-c", "core.autocrlf=false", "apply", "--whitespace=error", str(HERE / "mtu3-device.patch"))
             shutil.copyfile(HERE / "usb-device-fdt.h", source / device_header)
+            original_make = git("show", "HEAD:" + make.as_posix())
+            if (source / make).read_bytes() != original_make or (source / wdt).exists():
+                raise ValueError("Unexpected watchdog source changes")
+            shutil.copyfile(HERE / "inherited-watchdog.c", source / wdt)
+            (source / make).write_bytes(original_make + b"\nobj-$(CONFIG_WATCHDOG_CORE) += rmx-inherited.o\n")
             new = "#define RMX_USB_DEVICE 1\n" + new
         setup = """	if (dt_virt) {
 		int error = rmx_prepare_boot_fdt(dt_virt, dt_phys);

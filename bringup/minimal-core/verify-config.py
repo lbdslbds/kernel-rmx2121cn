@@ -102,7 +102,8 @@ def main():
         if args.usb_device:
             required = ("USB_MTU3", "USB_MTU3_GADGET", "PHY_MTK_TPHY", "GENERIC_PHY",
                         "USB_CONFIGFS_F_FS", "REGULATOR_FIXED_VOLTAGE", "DEVTMPFS", "FUTEX",
-                        "ZONE_DMA", "ZONE_DMA32", "SWIOTLB")
+                        "ZONE_DMA", "ZONE_DMA32", "SWIOTLB", "WATCHDOG", "WATCHDOG_CORE",
+                        "WATCHDOG_SYSFS", "WATCHDOG_HANDLE_BOOT_ENABLED")
             forbidden = ("USB_DUMMY_HCD", "USB_MTU3_HOST", "USB_MTU3_DUAL_ROLE", "BLOCK",
                          "NET", "MODULES", "DEVMEM", "USB_STORAGE", "USB_XHCI_HCD")
             if (args.usb_gadget_lab or any(actual.get("CONFIG_" + n) != "y" for n in required)
@@ -139,7 +140,7 @@ def main():
                 "This is a final configuration check, not proof of kernel execution or hardware safety.",
                 "ARM64 selects generic AMBA, clocks, GIC variants, OF, power/reset and other infrastructure.",
                 "OF reserved-memory allocation still runs, including dynamic size-based reservations.",
-                "Disabling WATCHDOG prevents building selected watchdog drivers; it does not stop a firmware-started watchdog.",
+                "The USB phone build services an inherited TOPRGU timer. Other minimal builds leave watchdog hardware to firmware.",
                 "MediaTek name scanning is additional evidence, not a formal inventory of every possible SoC-specific code path."]})
         report["passed"] = not report["errors"]
     except Exception as error:
