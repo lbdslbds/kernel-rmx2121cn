@@ -14,6 +14,6 @@
 
 在 DTBO 工作流选择 `phone_usb_probe_only` 可单独编译 `phone-usb-probe`。这个诊断内核先匹配原 FDT 的时钟、PMIC wrapper 和 PMIC 节点，再读取时钟门控状态。只有 PMIC AP 时钟已打开、固件已初始化 WACS2 且只读测试值正确时，探针才读取 MT6359 系列的 `vusb` 和 `va09` 状态。命令通道仅发起读取并清除读取完成状态；电源和时钟设置由原固件保持。真机测试需要从原 recovery 取回 ramoops。
 
-独立探针编译、搬移封装和 RAM 诊断 initramfs 均已通过，本地已保留可审计的 boot v2 候选镜像。供电读取、真机 USB 枚举和 ADB 仍待设备测试。[独立探针编译](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48530479099) · [DTBO 与内存回归](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48530001355)
+2026-12-10 的真机探针确认 `sys_ck`、`rel_clk` 和 PMIC AP 时钟均已开启。WACS2 未通过固件交接的初始化检查，探针没有发出 PMIC 读命令，`vusb` 和 `va09` 状态仍未知。原 recovery 取回修正后的 PID 1 等待标记，44 个保留区与首次 6.18 真机结果一致。测试后原 boot 已完整读回，Android 17 正常开机。[真机探针报告](../../reports/device-usb-power-20261210.json) · [探针编译](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48530479099) · [DTBO 与内存回归](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48530001355)
 
 可用 USB 设备控制器建立后，使用 FunctionFS 运行有明确主机密钥授权的诊断 ADB。设备节点和授权配置放在临时 initramfs，避免挂载 userdata。首轮验收关注设备枚举和诊断连接，Android 启动与 UFS 留给后续阶段。

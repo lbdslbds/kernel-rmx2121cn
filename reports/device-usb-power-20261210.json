@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-10",
+  "device": "RMX2121CN",
+  "project": "20601",
+  "kernel_release": "6.18.33-rmx2121-layout-phone-usb-probe",
+  "kernel_build": {
+    "actions_run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48530479099",
+    "build_definitions_commit": "12f92d6a2c6dac81d1c5017ebcda68194abb03cb",
+    "image_sha256": "aa31658fda9c8f108c0e468f0d0db64f6d867dc23f1bf39f30b93c91f10497e6",
+    "boot_partition_image_sha256": "59db130d1c849151b189068ed4cbb0c990ce82f2201289b980050ba5585b13e7",
+    "boot_write_full_readback_verified": true
+  },
+  "physical_boot": {
+    "cpu_count_after_smp_bringup": 8,
+    "verified_of_reservations": 44,
+    "no_map_reservations": 38,
+    "reservation_ranges_and_flags_match_first_618_boot": true,
+    "pid1_reached": true,
+    "pid1_uptime_seconds": 0.083648,
+    "idle_marker_recovered": true,
+    "idle_marker_uptime_seconds": 0.083811,
+    "init_messages_recovered": 11,
+    "console_fault_markers": [],
+    "ramoops_bytes": 17239,
+    "ramoops_sha256": "5f092e8dfff881c2a47be9975c4a27f8db96cf15ec1a1ab0bf4e4a284064fca9",
+    "return_path": "Hardware buttons to Fastboot, then original recovery"
+  },
+  "usb_probe": {
+    "sys_ck_enabled": true,
+    "rel_clk_enabled": true,
+    "pmic_ap_clock_enabled": true,
+    "pmic_wacs2_preinitialization_checks_passed": false,
+    "wacs2_command_attempted": false,
+    "vusb_enabled": null,
+    "va09_enabled": null,
+    "usb_probe_log_uptime_seconds": 0.079517,
+    "scope": "Snapshot of boot-time clock gates and PMIC wrapper state. PMIC rail state and the physical USB link still need tests."
+  },
+  "restore": {
+    "original_boot_full_readback_sha256": "72a42c948b0d570ccdc009fdacc50523e8766dedc251270c44c96233a633e7d2",
+    "dtbo_vbmeta_and_recovery_readbacks_match_original": true,
+    "original_android": "17",
+    "original_kernel": "4.14.186+",
+    "original_android_boot_completed": true,
+    "boot_completed_verified_utc": "2026-12-10T11:27:55.403292+00:00"
+  }
+}

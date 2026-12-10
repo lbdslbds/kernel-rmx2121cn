@@ -6,6 +6,8 @@
 
 2026-12-10，**ACK 6.18.33 首次在 RMX2121CN 启动至诊断 PID 1**。8 个 CPU 启动，12 个动态保留区与 4.14 实测地址一致，44 个启用区域与 QEMU 的范围和 `no-map` 标志一致。原 recovery 成功取回 ramoops。测试后原 boot 完整读回一致，Android 17 正常开机。6.18 的 Android 启动和外设驱动是后续工作。[真机报告](reports/device-ack618-20261210.json) · [云端和离线报告](reports/boot-memory-qemu-20261210.json)
 
+同日 USB 探针确认两路 MTU3 时钟及 PMIC AP 时钟已开启，固件交接的 WACS2 初始化检查未通过。原 recovery 取回完整的 PID 1 日志，原 Android 再次恢复正常开机。QEMU 已通过 USB 2.0 高速枚举及 FunctionFS 双向传输，真机的 PMIC、USB 枚举与 ADB 仍需接入。[USB 真机探针](reports/device-usb-power-20261210.json) · [云端 USB 回归](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48530987403)
+
 2026-12-09，4.14 探针在 RMX2121CN 确认了 DTBO 第 5 项、LK 交付 FDT 的物理起址和 12 个动态保留内存的实际地址。探针结束后恢复原 boot，Android 17 正常启动。6.18 诊断适配沿用原基础 DT 表和 DTBO，以实测地址固定保留区。[真机报告](reports/boot-memory-device-20261209.json) · [接入说明](bringup/mt6885/BOOT_CONTRACT.md)
 
 2026-12-06，旧 DTBO 第 5 项的 58 个符号、177 处引用已在 GitHub Actions 校验，并在本地用原厂输入复核了完整合并。ACK 6.18 的动态与固定内存布局各保留 42 个无重叠区域，均在 QEMU 启动诊断 PID 1。4.14 内存探针已在云端编译，供下次真机核验其余 4 个起址。见 [本轮报告](reports/boot-contract-20261206.json) 和 [接入说明](bringup/mt6885/BOOT_CONTRACT.md)。
