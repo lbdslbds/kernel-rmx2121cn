@@ -69,8 +69,10 @@ def guest_check(log, units):
     if "RMX_TEST_FAIL" in log or OK.decode() not in log or any(token in log for token in (
             "Kernel panic", "BUG:", "Oops:", "WARNING: CPU:", "I/O error, dev", "Call trace:")):
         raise ValueError("guest failure, kernel warning or incomplete transport")
-    disks = re.findall(r"^RMX_UFS_DISK (sd[ab]) lun=([01]) parts=([02])$", log, re.M)
-    if len(disks) != 2 or {d[0] for d in disks} != {"sda", "sdb"} or {d[1] for d in disks} != {"0", "1"}:
+    disks = re.findall(r"^RMX_UFS_DISK (sd[abc]) lun=([012]) parts=([02])$", log, re.M)
+    names = {"sd" + c for c in "abc"[:len(units)]}
+    if (len(disks) != len(units) or {d[0] for d in disks} != names or
+            {int(d[1]) for d in disks} != set(range(len(units)))):
         raise ValueError("missing or duplicate UFS LUN")
     wanted = {}
     for dev, lun, parts in disks:
@@ -80,7 +82,7 @@ def guest_check(log, units):
         wanted[dev] = info["sha256"]
         for index, p in enumerate(info["partitions"], 1):
             wanted[dev + str(index)] = p["sha256"]
-    hashes = re.findall(r"^RMX_UFS_HASH (sd[ab][12]?) ([a-f0-9]{64})$", log, re.M)
+    hashes = re.findall(r"^RMX_UFS_HASH (sd[abc][12]?) ([a-f0-9]{64})$", log, re.M)
     if len(hashes) != len(wanted) or dict(hashes) != wanted or f"RMX_UFS_OK devices={len(wanted)} ro=1\n" not in log:
         raise ValueError("missing read-only evidence or mismatched content")
     reply = "RMX_UFS_ADB_BEGIN\n2000\n" + RELEASE + "\n"
@@ -109,7 +111,7 @@ def run_case(case, kernel, tools):
                "-kernel", str(kernel / "Image"), "-initrd", str(rd), "-append",
                "console=ttyAMA0 rdinit=/launch loglevel=6 panic=-1 printk.devkmsg=on",
                "-D", str(trace), "-trace", "events=" + str(events), "-device", "ufs,id=ufs0"]
-        for n in (0, 1):
+        for n in range(len(units)):
             disk = media / f"lun{n}.raw"
             disk.chmod(0o400)
             cmd += ["-drive", f"if=none,id=drv{n},file={disk},format=raw,readonly=on",
@@ -141,7 +143,7 @@ def run_case(case, kernel, tools):
                 print("UFS trace lines:", len(events_text.splitlines()))
                 print("\n".join(events_text.splitlines()[-5:]))
         proof = guest_check(console, units)
-        commands = verify_trace(events_text)
+        commands = verify_trace(events_text, len(units))
         commands["kernel_guard"] = verify_guard(console, commands["queries"]["set_flag"])
         for u in units:
             if digest((media / f"lun{u['lun']}.raw").read_bytes()) != u["sha256"]:

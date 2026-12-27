@@ -9,7 +9,7 @@ BS = 4096
 ENTRIES = 128
 ENTRY = 128
 TABLE_BLOCKS = ENTRIES * ENTRY // BS
-CASES = ("intact", "primary-damaged", "both-damaged")
+CASES = ("intact", "primary-damaged", "both-damaged", "third-lun-gpt")
 LAYOUTS = (
     (2048, (("boot-lab", 256, 256), ("system-lab", 768, 1024))),
     (3072, (("metadata-lab", 256, 512), ("scratch-lab", 1024, 1536))),
@@ -26,10 +26,21 @@ def guid(name):
     return uuid.uuid5(uuid.NAMESPACE_URL, "https://example.invalid/ufs-lab/" + name).bytes_le
 
 
+def lun_count(case):
+    if case not in CASES:
+        raise ValueError("unknown media test")
+    return 3 if case == "third-lun-gpt" else 2
+
+
 def make_unit(lun, case):
-    if type(lun) is not int or lun not in (0, 1) or case not in CASES:
+    if type(lun) is not int or lun not in range(lun_count(case)):
         raise ValueError("invalid synthetic LUN or GPT case")
-    blocks, parts = LAYOUTS[lun]
+    if case == "third-lun-gpt" and lun < 2:
+        # Small raw logical units contain no partition table or executable code.
+        empty = bytearray(1024 * BS)
+        empty[BS:2*BS] = hashlib.shake_256(f"raw-lun-{lun}".encode()).digest(BS)
+        return empty, dict(lun=lun, blocks=1024, sha256=digest(empty), partitions=[])
+    blocks, parts = LAYOUTS[lun if lun < 2 else 1]
     disk = bytearray(blocks * BS)
     # Protective MBR in logical block 0. No boot code.
     struct.pack_into("<B3sB3sII", disk, 446, 0, b"\0\2\0", 0xee, b"\xff" * 3, 1, blocks - 1)
@@ -63,7 +74,7 @@ def prepare(directory, case):
     directory = Path(directory)
     directory.mkdir(mode=0o700)
     units = []
-    for lun in range(2):
+    for lun in range(lun_count(case)):
         image, info = make_unit(lun, case)
         with (directory / f"lun{lun}.raw").open("xb") as stream:
             stream.write(image)
@@ -72,7 +83,7 @@ def prepare(directory, case):
 
 
 def expected_text(units):
-    lines = []
+    lines = [str(len(units))]
     for u in units:
         lines.append(f"{u['lun']} {u['blocks']} {u['sha256']} {len(u['partitions'])}")
         for p in u["partitions"]:

@@ -31,7 +31,7 @@ def verify_guard(console, emitted_sets):
     return dict(blocked_write_attributes=dict(denied), fdeviceinit_commands=init_count)
 
 
-def verify_trace(text):
+def verify_trace(text, units=2):
     commands = Counter()
     management = Counter()
     reads = Counter()
@@ -51,7 +51,7 @@ def verify_trace(text):
             if not match or int(match.group(1), 16) not in QUERY:
                 raise ValueError(f"unexpected UFS query: {line[:150]}")
             management[QUERY[int(match.group(1), 16)]] += 1
-    if set(reads) != {0, 1} or not management["read_descriptor"] or not management["set_flag"]:
+    if units not in (2, 3) or set(reads) != set(range(units)) or not management["read_descriptor"] or not management["set_flag"]:
         raise ValueError("missing LUN reads or controller initialization")
     return dict(scsi_lun_opcode=dict(sorted(commands.items())), queries=dict(sorted(management.items())),
                 read_commands={str(k): v for k, v in sorted(reads.items())}, media_write_commands=0)

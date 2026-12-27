@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from fixture import BS, CASES, LAYOUTS, digest, make_unit, prepare
+from fixture import BS, CASES, LAYOUTS, digest, lun_count, make_unit, prepare
 from qemu_lab import guest_check, OK, RELEASE
 from trace_check import verify_trace, verify_guard
 
@@ -12,14 +12,19 @@ from trace_check import verify_trace, verify_guard
 class SyntheticMedia(unittest.TestCase):
     def test_layout_and_recovery(self):
         for case in CASES:
-            for lun in (0, 1):
+            for lun in range(lun_count(case)):
                 with self.subTest(case=case, lun=lun):
                     blob, info = make_unit(lun, case)
                     count = len(blob) // 4096
+                    if case == "third-lun-gpt" and lun < 2:
+                        self.assertEqual((count, blob[:BS], info["partitions"]), (1024, bytes(BS), []))
+                        self.assertNotIn(b"EFI PART", blob)
+                        continue
+                    layout = LAYOUTS[min(lun, 1)]
                     self.assertEqual((blob[450], blob[510:512]), (0xee, b"\x55\xaa"))
                     self.assertEqual(struct.unpack_from("<II", blob, 454), (1, count - 1))
                     self.assertEqual(info["sha256"], digest(blob))
-                    self.assertEqual(count, LAYOUTS[lun][0])
+                    self.assertEqual(count, layout[0])
                     ok = []
                     for current, other, entry in ((1, count - 1, 2), (count - 1, 1, count - 5)):
                         hdr = blob[current * BS:current * BS + 92]
@@ -37,12 +42,12 @@ class SyntheticMedia(unittest.TestCase):
                             offset = 128 * i
                             start, end = struct.unpack_from("<QQ", table, offset + 32)
                             label = table[offset+56:offset+128].decode("utf-16le").rstrip("\0")
-                            self.assertEqual((label, start, end+1-start), LAYOUTS[lun][1][i])
+                            self.assertEqual((label, start, end+1-start), layout[1][i])
                             self.assertGreater(start, last)
                             self.assertLessEqual(end, count - 6)
                             last = end
                             self.assertEqual(part["sha256"], digest(blob[start * BS:(end+1) * BS]))
-                    self.assertEqual(ok, [lun == 1 or case == "intact", lun == 1 or case != "both-damaged"])
+                    self.assertEqual(ok, [lun != 0 or case == "intact", lun != 0 or case != "both-damaged"])
                     self.assertEqual(len(info["partitions"]), 2 if any(ok) else 0)
 
     def test_no_arbitrary_images(self):
@@ -72,6 +77,12 @@ class Evidence(unittest.TestCase):
 
     def test_trace_is_fail_closed(self):
         self.assertEqual(verify_trace(TRACE)["read_commands"], {"0": 1, "1": 1})
+        third = TRACE + "ufs_exec_scsi_cmd slot 9, lun 0x2, opcode 0x28\n"
+        self.assertEqual(verify_trace(third, 3)["read_commands"]["2"], 1)
+        with self.assertRaises(ValueError):
+            verify_trace(TRACE, 3)
+        with self.assertRaises(ValueError):
+            verify_trace(third, 2)
         for invalid in ("", TRACE.replace("lun 0x1", "lun 0x0"), TRACE + "ufs_exec_scsi_cmd bad",
                         TRACE.replace("0x6", "0x4"), TRACE.replace("lun 0x1", "lun 0x2"),
                         *(TRACE + f"ufs_exec_scsi_cmd slot 1, lun 0x0, opcode 0x{op:x}\n"

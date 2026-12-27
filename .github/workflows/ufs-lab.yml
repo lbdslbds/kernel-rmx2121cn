@@ -61,7 +61,7 @@ jobs:
             if readelf -l "$file" | grep INTERP; then exit 1; fi
           done
           qemu-system-aarch64 -device ufs,help
-      - name: Exercise intact, single-corrupt and double-corrupt 4 KiB GPT with authenticated USB
+      - name: Exercise 4 KiB GPT recovery and a third-LUN partition table with authenticated USB
         run: |
           python3 -B -u bringup/ufs/qemu_lab.py --kernel "$RUNNER_TEMP/lab/kernel" \
             --tools "$RUNNER_TEMP/tools" --revision "$(cat "$RUNNER_TEMP/revision")" \

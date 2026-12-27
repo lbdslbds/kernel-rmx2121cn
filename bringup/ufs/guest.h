@@ -49,7 +49,7 @@ static unsigned identify(char disk)
     unsigned host, chan, target, lun;
     char extra;
     CHECK(leaf && sscanf(leaf + 1, "%u:%u:%u:%u%c", &host, &chan, &target, &lun, &extra) == 4);
-    CHECK(chan == 0 && target == 0 && lun < 2);
+    CHECK(chan == 0 && target == 0 && lun < 3);
     CHECK(number(dev, "device/../../../vendor") == 0x1b36);
     CHECK(number(dev, "device/../../../device") == 0x0013);
     CHECK(number(dev, "queue/logical_block_size") == LAB_BLOCK);
@@ -92,14 +92,16 @@ static void check_bytes(const char *dev, unsigned blocks, const char *sha)
 
 static void check_ufs(void)
 {
-    struct unit info[2] = {0};
+    struct unit info[3] = {0};
+    unsigned units, total_parts = 0;
     FILE *f = fopen("/expected", "r");
-    CHECK(f);
-    for (unsigned i = 0; i < 2; i++) {
+    CHECK(f && fscanf(f, "%u", &units) == 1 && (units == 2 || units == 3));
+    for (unsigned i = 0; i < units; i++) {
         struct unit *u = &info[i];
         unsigned lun;
         CHECK(fscanf(f, "%u %u %64s %u", &lun, &u->blocks, u->sha, &u->parts) == 4);
         CHECK(lun == i && (u->parts == 0 || u->parts == 2));
+        total_parts += u->parts;
         for (unsigned j = 0; j < u->parts; j++) {
             struct part *p = &u->part[j];
             CHECK(fscanf(f, "%31s %u %u %64s", p->label, &p->start, &p->blocks, p->sha) == 4);
@@ -107,15 +109,24 @@ static void check_ufs(void)
     }
     CHECK(!fclose(f));
     for (int i = 0; i < 600; i++) {
-        int a = !access("/dev/sda2", F_OK), b = !access("/dev/sdb2", F_OK);
-        if (!access("/dev/sda", F_OK) && !access("/dev/sdb", F_OK) &&
-            (info[0].parts ? (a && b) : (a || b))) break;
+        unsigned ready = 0;
+        for (unsigned j = 0; j < units; j++) {
+            char path[] = "/dev/sda2";
+            path[7] = 'a' + j;
+            if (!access(path, F_OK)) ready++;
+            path[8] = '1';
+            if (!access(path, F_OK)) ready++;
+            path[8] = 0;
+            if (!access(path, F_OK)) ready++;
+        }
+        if (ready == units + total_parts) break;
         usleep(50000);
     }
     unsigned seen = 0;
-    for (char disk = 'a'; disk <= 'b'; disk++) {
+    for (unsigned j = 0; j < units; j++) {
+        char disk = 'a' + j;
         unsigned lun = identify(disk);
-        CHECK(!(seen & (1U << lun)));
+        CHECK(lun < units && !(seen & (1U << lun)));
         seen |= 1U << lun;
         struct unit *u = &info[lun];
         char dev[] = "sda";
@@ -139,6 +150,6 @@ static void check_ufs(void)
     struct dirent *e;
     unsigned count = 0;
     while ((e = readdir(d))) if (e->d_name[0] != '.') count++;
-    CHECK(!closedir(d) && seen == 3 && count == 2 + info[0].parts + info[1].parts);
+    CHECK(!closedir(d) && seen == (1U << units) - 1 && count == units + total_parts);
     dprintf(1, "RMX_UFS_OK devices=%u ro=1\n", count);
 }
