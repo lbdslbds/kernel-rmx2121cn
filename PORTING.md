@@ -7,7 +7,8 @@
 1. **4.14 官方源码复现**：以本机导出的配置编译 realme Android S 源码，验证编译、基础 DTB 和可构建模块。不能由编译成功推断模块 ABI 与原厂完全一致，也不包含既有移植系统的二进制 BPF/bpffs/LPM 补丁。
 2. **6.18 通用 ACK 基线**：验证新构建系统及 4 KiB 配置。尚未添加 RMX2121 的设备树和驱动，不是可用的 X7 Pro 内核。
 3. **6.18 最小执行内核**：另设严格配置目标，保留 CPU 修复、initramfs、日志和 QEMU 所需功能，排除块存储、网络、USB 与厂商驱动。它用于缩小启动路径，既不满足 Android 运行需求，也不生成手机镜像。见 [配置与工作流](bringup/minimal-core/README.md)。
-4. **6.18 RMX2121CN 诊断版**：用原厂 boot v2 基础 DT 表和原 DTBO 交接，固定 12 个实测保留区。2026-12-10 已真机运行到诊断 PID 1，8 核、保留区及 ramoops 已验证。平台电源、看门狗、USB 和 UFS 进入下一阶段。[真机报告](reports/device-ack618-20261210.json)
+4. **6.18 RMX2121CN 诊断版**沿用原厂 boot v2 基础 DT 表与 DTBO，固定 12 个实测保留区。真机已运行到诊断 PID 1，验证 8 核、保留区、ramoops、PMIF 和 USB 2.0 认证 ADB。接管 TOPRGU 后，实测运行超过 400 秒。[最小启动](reports/device-ack618-20261210.json) · [稳定连接](reports/device-watchdog-20261210.json)
+5. **6.18 UFS 实验内核**在 QEMU 中测试 PCI UFS、GPT、只读线性映射、文件系统和诊断 ADB。独立的 MT6885 交接观测版仍关闭块设备。[测试边界与复核方法](bringup/ufs/README.md)
 
 ## 已核对的机型输入
 
@@ -30,7 +31,7 @@
 | --- | --- |
 | 官方 4.14 编译 | 产物、配置差异、符号表、工具链版本和日志齐全 |
 | 4.14 设备基线 | 经过独立审核的 boot/DTB/DTBO 与模块组合在目标机启动；保存完整日志与恢复结果 |
-| 6.18 最小启动 | 真机已验证 CPU、GIC、定时器、initramfs PID 1 和 ramoops；电源、看门狗和交互日志仍需验证 |
+| 6.18 最小启动 | 真机已验证 CPU、GIC、定时器、initramfs PID 1、ramoops、USB 供电监测、TOPRGU 续期及诊断 ADB |
 | 6.18 基础硬件 | USB、UFS、IOMMU、显示触摸、电量、温控、充电、调频与休眠逐项验证 |
 | Android 接入 | Binder、SELinux、BPF、cgroups、文件系统加密、TEE 与 vendor ioctl/32 位兼容 |
 | 整机功能 | GPU、相机、无线、音频、基带/IMS、指纹、NFC 和持续稳定性测试 |
@@ -55,8 +56,8 @@
 | 时钟、电源域 | CCF、MediaTek clock 辅助代码、reset、genpd | PLL/mux/gate 表、父子关系、ID、总线保护与上电时序；将旧 `clk-mt6885-pg.c` 的硬件逻辑接入现有框架 |
 | Pinctrl / GPIO / EINT | MediaTek Paris、GPIO、irqdomain | MT6885 pin bank、mux、pull、drive、EINT 和板级状态；已有 MT6893 不等于 MT6885 可直接套用 |
 | PMIC | MT6359P regulator、MT6360 MFD 及子设备已有实现 | 实际总线、regmap、IRQ、供电约束与辅助 PMIC；原厂电量算法、VOOC 和充电策略另行迁移 |
-| USB 诊断 | MediaTek MTU3、USB gadget、FunctionFS | QEMU 已通过 480 Mbit/s 枚举和双向传输。真机优先验证 MT6885 PMIC、PHY、两个时钟和 Type-C 角色，再接诊断 ADB。[USB 诊断与探针](bringup/usb-gadget/README.md) |
-| UFS | UFSHCD、SCSI、blk-mq、MediaTek host 框架 | MT6885 PHY/UniPro、quirks、SMC、电源与 crypto；现有 host 匹配表不能证明 MT6885 支持完整 |
+| USB 诊断 | MediaTek MTU3、USB gadget、FunctionFS | 真机已完成接线 USB2 高速枚举与认证 Shell。仍需检验更长时间的连接和实际系统的角色切换。[实测说明](bringup/mt6885/WATCHDOG.md) |
+| UFS | UFSHCD、SCSI、blk-mq、MediaTek host 框架 | 虚拟机已完成只读介质测试。MT6885 先测时钟门控与供电，再核对 M-PHY、UniPro、复位、固件与 DMA 地址范围。[UFS 交接观测](bringup/ufs/README.md) |
 | IOMMU / SMI | MediaTek IOMMU、DMA API、MT6893 的 34 位支持可参考 | MT6885 LARB/port、bank、IOVA、保留区、失效与 fault 处理；必须按实际硬件核对 |
 | TEE | SMCCC、共享内存等基础设施 | 保留 Trustonic 500 secure-world 协议，迁移 MobiCoreDriver 的 SMC、IRQ、缓存同步、节点及 compat ioctl；OP-TEE 不能自动替换现有固件 |
 | ION / DMA-BUF | DMA-BUF、DMA heaps、fence/reservation | 原厂 `/dev/ion` heap ID、私有 flags/cache ioctl、secure buffer；选择适配消费者或实现兼容层，节点软链接不能替代 ABI |

@@ -1,0 +1,272 @@
+{
+  "date": "2026-12-27",
+  "scope": "GitHub Actions, public sources and disposable synthetic data",
+  "source_ack": "846dd6f9b6c61b6aa95e141455ce8f0ea44b29ef",
+  "variant": "6.18.33-rmx2121-ufs-lab",
+  "kernel_run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52104827598",
+  "kernel_commit": "043ddb17acf9d265510e33d4bc0b2961b981319f",
+  "kernel_sha256": "a4e2d39f3f27bbeb30485dc7dd01b3bbfa40fd8072d3c0f1bb13f544d113c7a2",
+  "diagnostic_init_sha256": "256c38ae794a97a3a674fd988ed924eb65c50f77cff899d25f1d14f0d427cc6a",
+  "qemu": "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.20)",
+  "controller": "QEMU PCI UFS",
+  "usb": "dummy_hcd, FunctionFS, authenticated UID 2000",
+  "vcpus": 2,
+  "block_bytes": 4096,
+  "measurement_window": "All completed repeat suites on this kernel following the earlier virtual USB failure",
+  "repeat_suites": [
+    {
+      "run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52105970572",
+      "test_commit": "9a8f6a4a3680eb0a853813a8fc21f5368d7bf431",
+      "report_sha256": "3825f512c6f155730e1fe4cb3b2cfbb05134a17976a9c51e13206569e8826dfa",
+      "format": 1,
+      "cold_boots": 22,
+      "tcg_multi": 19,
+      "tcg_single": 3,
+      "logical_super_boots": 6,
+      "reads": 1894,
+      "media_writes": 0,
+      "authenticated_every_boot": true,
+      "unchanged_backings": true
+    },
+    {
+      "run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52106407700",
+      "test_commit": "9a8f6a4a3680eb0a853813a8fc21f5368d7bf431",
+      "report_sha256": "99552d01daa7961d28ba96f8bac11787e0b334acfd818f7abe812ea810846bd5",
+      "format": 1,
+      "cold_boots": 22,
+      "tcg_multi": 19,
+      "tcg_single": 3,
+      "logical_super_boots": 6,
+      "reads": 1899,
+      "media_writes": 0,
+      "authenticated_every_boot": true,
+      "unchanged_backings": true
+    },
+    {
+      "run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52106951731",
+      "test_commit": "ae121931579a47f4b3214acfa5096eca1dad5ea5",
+      "report_sha256": "a342520cff995d5cbf67d8648d100da25b8b946d3240d8ec79ec8e7b9caf3da1",
+      "format": 2,
+      "cold_boots": 24,
+      "tcg_multi": 21,
+      "tcg_single": 3,
+      "logical_super_boots": 8,
+      "reads": 2173,
+      "media_writes": 0,
+      "authenticated_every_boot": true,
+      "unchanged_backings": true
+    },
+    {
+      "run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52107477475",
+      "test_commit": "fa573157b6dbb2baeab770c4f5e76a4fe48ae7a3",
+      "report_sha256": "4b97adffc470b2917e4e4e6c826eac443d10447c26576e67a2cc8bbad0823cbb",
+      "format": 3,
+      "cold_boots": 25,
+      "tcg_multi": 22,
+      "tcg_single": 3,
+      "logical_super_boots": 9,
+      "reads": 2359,
+      "media_writes": 0,
+      "authenticated_every_boot": true,
+      "unchanged_backings": true,
+      "recount": {
+        "controller_events": 4784,
+        "kernel_events": 176,
+        "fdeviceinit": 25,
+        "blocked_attributes": 151
+      }
+    },
+    {
+      "run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52107914094",
+      "test_commit": "f7776e6ca7ac9237ba5375a68528d7a483db7775",
+      "report_sha256": "7ff3b843a71b7881446128ae0b8c5dbdfc6bd774e306d83617f201ae09072998",
+      "format": 4,
+      "cold_boots": 25,
+      "tcg_multi": 22,
+      "tcg_single": 3,
+      "logical_super_boots": 9,
+      "reads": 2361,
+      "media_writes": 0,
+      "authenticated_every_boot": true,
+      "unchanged_backings": true,
+      "recount": {
+        "controller_events": 4786,
+        "kernel_events": 177,
+        "fdeviceinit": 25,
+        "blocked_attributes": 152
+      },
+      "same_transport_binary_bytes": 10846208,
+      "same_transport_binary_packets": 2650
+    },
+    {
+      "run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52108213971",
+      "test_commit": "aeb37c28f0e299f4bead3e397bc07f10cb2862c2",
+      "report_sha256": "dda90e365128a18a389b6ac8b3a642518462ca93a98ea8aed524988d87eca766",
+      "format": 4,
+      "cold_boots": 25,
+      "tcg_multi": 22,
+      "tcg_single": 3,
+      "logical_super_boots": 9,
+      "reads": 2366,
+      "media_writes": 0,
+      "authenticated_every_boot": true,
+      "unchanged_backings": true,
+      "recount": {
+        "controller_events": 4791,
+        "kernel_events": 177,
+        "fdeviceinit": 25,
+        "blocked_attributes": 152
+      },
+      "same_transport_binary_bytes": 10846208,
+      "same_transport_binary_packets": 2650
+    }
+  ],
+  "totals": {
+    "cold_boots": 143,
+    "tcg_multi": 125,
+    "tcg_single": 18,
+    "logical_super_boots": 47,
+    "reads": 13052,
+    "media_writes": 0,
+    "binary_bytes": 21692416,
+    "suites_with_complete_file_transfers": 2
+  },
+  "same_authenticated_transport_idle_seconds_per_suite": 60,
+  "final_main_cases": [
+    "logical-super",
+    "high-super",
+    "last-super",
+    "dense-super",
+    "intact",
+    "primary-damaged",
+    "backup-recovery",
+    "alternate-damaged",
+    "both-damaged",
+    "third-lun-gpt"
+  ],
+  "data_checks": {
+    "logical_units": [
+      2,
+      3
+    ],
+    "gpt_entry_positions": [
+      1,
+      64,
+      128
+    ],
+    "dense_entries": 64,
+    "gpt_primary_failure_default_and_explicit_recovery_same_bytes": true,
+    "both_gpt_copies_damaged_no_discovery": true,
+    "by_name": {
+      "raw_labels": 64,
+      "aliases": 7,
+      "denied_paths": 71,
+      "exact_only": true,
+      "duplicate_collision_and_invalid_rejected": true,
+      "gpt_unchanged": true
+    },
+    "metadata_slots": 2,
+    "metadata_copies_per_slot": 2,
+    "targets": "read-only dm-linear",
+    "erofs_extents": 5,
+    "ext4_extents": 4,
+    "shared_ext4_file_blocks": [
+      0,
+      7
+    ],
+    "mapped_root_write_result": "EPERM",
+    "file_digests_verified_in_shell_and_binary_receiver": true,
+    "uid_2000_can_read_raw_blocks": false
+  },
+  "protocol": {
+    "media_writes": 0,
+    "allowed_flag_change": "SET_FLAG(fDeviceInit) for initialization",
+    "write_attr_blocked_before_controller": true,
+    "raw_event_recounts_from_format": 3,
+    "binary_payload_checks_from_format": 4,
+    "media_backends_read_only": true
+  },
+  "limits": {
+    "boot_img_generated": false,
+    "phone_access": false,
+    "physical_ufs": false,
+    "physical_usb": false,
+    "mtk_host_and_phy_linked_only": true,
+    "device_dma_verified": false,
+    "real_ufs_lanes_verified": false,
+    "android_ueventd": false,
+    "avb_verified": false,
+    "android_boot": false,
+    "virtual_usb_failure_root_cause_confirmed": false
+  },
+  "prior_experiments": [
+    {
+      "run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52103059734",
+      "finding": "UFS WRITE_ATTR observed despite read-only media. Added a submission allowlist."
+    },
+    {
+      "run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52104104669",
+      "finding": "ACK did not scan the backup by default after primary GPT damage. Added explicit and default controls."
+    },
+    {
+      "run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52104751038",
+      "finding": "Earlier six-case storage and USB suite passed before adding logical partitions. Excluded from repeat totals."
+    },
+    {
+      "run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52105391277",
+      "finding": "Read-only dm mapping allowed a write descriptor. Test actual EPERM on synthetic mapped volumes."
+    },
+    {
+      "run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52105621467",
+      "finding": "One guest panic on the dummy USB completion path after block checks. Root cause unresolved. The subsequent suites kept this same kernel and two guest CPUs."
+    }
+  ],
+  "observer": {
+    "builds": [
+      {
+        "run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52104133450",
+        "commit": "694970bae393a1f1498406fcb763368bb76fc671",
+        "image_sha256": "68bbb3e0036e53a5f176b650141c07c5fce299e9e15fb6dec628e73688f79bf1"
+      },
+      {
+        "run": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52108464317",
+        "commit": "15a23455550ce5c6b4d69b33f220c4b672e677ee",
+        "image_sha256": "68bbb3e0036e53a5f176b650141c07c5fce299e9e15fb6dec628e73688f79bf1"
+      }
+    ],
+    "synthetic_fdt_test": {
+      "synthetic": true,
+      "match": true,
+      "rejected_mutations": 77,
+      "device_access": false,
+      "rejected_conflicts": 15
+    },
+    "storage_stack_enabled": false,
+    "device_execution": false,
+    "firmware_signals_sampled": false
+  },
+  "unchanged_usb_variant": {
+    "reference_build": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48563494744",
+    "first_comparison": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52107734576",
+    "first_image_difference": "20 GNU build ID bytes, and one line-number-dependent symbol name in System.map",
+    "isolated_hook_rebuild": "https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52108454874",
+    "commit": "15a23455550ce5c6b4d69b33f220c4b672e677ee",
+    "runner_package_lists_identical": false,
+    "build_dependencies_identical": true,
+    "image_sha256": "2137a0ff3f17680efa75a20ec4967e3bd94292db0edfde9294b2234842c12789",
+    "byte_identical": {
+      "Image": true,
+      "Image.gz": true,
+      "System.map": true,
+      "final.config": true,
+      "kernelrelease.txt": true,
+      "target.json": true
+    },
+    "wrappers_byte_identical": {
+      "wrapped.Image": true,
+      "wrapped.Image.gz": true,
+      "qemu-harness.Image": true
+    },
+    "hardware_retested": false
+  }
+}

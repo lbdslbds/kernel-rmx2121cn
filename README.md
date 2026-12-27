@@ -4,6 +4,8 @@
 
 ## 已完成的验证
 
+2026-12-27，**ACK 6.18.33 在 QEMU 从虚拟 UFS 只读挂载 EROFS 和 ext4，并通过认证 ADB 传回完整文件**。早期发生一次虚拟 USB 内核异常，原因仍待确认。随后使用同一实验内核做了 6 轮共 143 次冷启动，全部通过认证 Shell 检查。47 次包含 Android 动态分区。控制器累计记录 13,052 条介质读取命令，介质写入为零。MT6885 观测版仍关闭存储驱动。未验证真机 UFS 或完整 Android 启动。[测试报告](reports/ufs-lab-20261227.json) · [验证方法](bringup/ufs/README.md) · [最新复测](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52108213971)
+
 2026-12-10，**接管固件看门狗后，真机诊断 ADB 通过连续连接测试**。固件已开启 TOPRGU，单阶段超时为 30 秒。ACK 每 15 秒续期，原模式和超时设置保持不变。同一连接连续观察 305 秒，包含约 89 秒的 Shell 空闲期，随后一条 70 秒命令正常完成。最后复测时手机已运行超过 400 秒，原先约 48 秒一次的重启未再出现。按键返回后未取回持久日志，结果依据重启前的实时记录。原 Android 17 已恢复。[真机报告](reports/device-watchdog-20261210.json) · [看门狗接管与复测](bringup/mt6885/WATCHDOG.md) · [云端构建](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48563494744)
 
 2026-12-10，**ACK 6.18.33 已在 RMX2121CN 真机完成 USB 2.0 高速枚举，并打通认证诊断 ADB Shell**。手机端确认 T-PHY 和 MTU3 已绑定，Windows 使用 WinUSB。Shell 以 UID 2000 运行，串行复测的 20 份 8192 字节数据全部匹配。这个早期版本约每 48 秒重启一次。完整 Android 和长期连接仍待验证。两轮均已恢复原 boot，最后确认 Android 17 正常启动。[真机实测](reports/device-usb-adb-20261210.json) · [接入说明和限制](bringup/usb-gadget/DEVICE.md) · [内核构建](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/48555776526)
@@ -50,7 +52,7 @@ Kleaf 默认未启用 stamp，因此该镜像 banner 含 `maybe-dirty` 和 1970 
 - `patches/` 记录最小编译修复：修正 MTK6889 充电头文件中多余的 `kernel-4.14/` 路径组件，并将 WFD 中未声明的 `debug()` 改为已有驱动日志接口，不关闭驱动。每次构建都会附带实际应用的补丁。
 - 构建产物仅用于验证和后续本地封装，不生成可直接刷写的 boot.img。编译成功不等于原厂二进制一致、不等于手机可启动。
 - 现有移植系统曾对预编译 4.14 内核做 BPF/bpffs/LPM 二进制修补，这些补丁不包含在本官方源码基线里。
-- 6.18 工作流若构建成功，只证明通用 ACK 构建环境可用；MT6885、RMX2121 的驱动移植尚需单独完成。
+- 通用 ACK 工作流检查基线构建环境。机型诊断、虚拟 UFS 和硬件适配分别验证，各自的覆盖范围见上方报告。
 
 ## 运行
 
@@ -59,6 +61,8 @@ Kleaf 默认未启用 stamp，因此该镜像 banner 含 `maybe-dirty` 和 1970 
 6.18 选择 **Android 17 ACK 6.18 baseline - NOT for flashing**。完整机型移植步骤、可复用上游框架和验收条件见 [PORTING.md](PORTING.md)。
 
 最小执行内核选择 **Minimal ACK 6.18 execution core - QEMU only**。它从固定源码编译自身的 `Image`，随后构建诊断 initramfs 并运行 QEMU，不依赖早期通用内核的 Actions 产物。
+
+UFS 实验先运行 **ARM64 UFS and USB lab kernel**，再把成功运行编号作为 `kernel_run` 传给 **QEMU UFS read-only and authenticated ADB**。单独的 **MT6885 UFS handoff observation build** 只编译观测版和同源检查器。[复核步骤](bringup/ufs/README.md)
 
 产物保留 14 天。4.14 产物包含日志、输入/实际配置及差异、源码与工具链引用、下载校验、内核映像、符号和可构建模块；6.18 分别上传 diagnostics 和 generic 两个产物，包含依赖快照、最终配置及通用映像。失败时也上传已经收集到的诊断材料。
 
