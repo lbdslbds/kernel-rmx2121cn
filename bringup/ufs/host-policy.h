@@ -6,6 +6,7 @@ enum rmx_hci_state {
 	RMX_HCI_NOT_RUN, RMX_HCI_PREREQ, RMX_HCI_POWER_ERROR,
 	RMX_HCI_POWER_CHANGED, RMX_HCI_POWER_OFF, RMX_HCI_MAP_FAILED,
 	RMX_HCI_INVALID, RMX_HCI_CHANGED, RMX_HCI_SAMPLED,
+	RMX_HCI_POST_POWER_ERROR, RMX_HCI_POST_POWER_CHANGED,
 };
 
 enum rmx_hci_index {
@@ -80,8 +81,13 @@ rmx_hci_collect(const struct rmx_ufs_sample *boot, const struct rmx_hci_io *io)
 			values[i] = val;
 		}
 	}
-	if (!io->supply(io->ctx, &supply) || supply != out.supply) {
-		out.state = RMX_HCI_POWER_CHANGED;
+	if (!io->supply(io->ctx, &supply) || (supply & ~0xfU)) {
+		out.state = RMX_HCI_POST_POWER_ERROR;
+		out.supply = 0;
+		goto done;
+	}
+	if (supply != out.supply) {
+		out.state = RMX_HCI_POST_POWER_CHANGED;
 		out.supply = 0;
 		goto done;
 	}

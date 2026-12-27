@@ -52,7 +52,11 @@ static void check(struct mock *m, struct rmx_ufs_sample boot, u32 expected)
 	if (v.state == RMX_HCI_PREREQ)
 		assert(!m->n);
 	if (v.state < RMX_HCI_MAP_FAILED)
-		assert(!m->maps);
+		assert(!m->maps && !m->reads);
+	else
+		assert(m->maps==1);
+	if (v.state == RMX_HCI_POST_POWER_ERROR || v.state == RMX_HCI_POST_POWER_CHANGED)
+		assert(m->n == 3 && m->reads == 18 && v.supply == 0);
 	assert(m->unmaps == (m->maps && m->fail != 4));
 	if (v.state == RMX_HCI_SAMPLED) {
 		assert(v.supply == 7 && m->n == 3 && m->reads == 18);
@@ -89,11 +93,13 @@ int main(void)
 	m.supply[0]=7; m.supply[1]=5;
 	check(&m,good,RMX_HCI_POWER_CHANGED);
 	m.supply[1]=7; m.supply[2]=5;
-	check(&m,good,RMX_HCI_POWER_CHANGED);
+	check(&m,good,RMX_HCI_POST_POWER_CHANGED);
+	m.supply[2]=16;
+	check(&m,good,RMX_HCI_POST_POWER_ERROR);
 	m.supply[2]=7;
 	for (m.fail=1; m.fail<=4; m.fail++)
 		check(&m,good,m.fail==4 ? RMX_HCI_MAP_FAILED :
-		      m.fail==3 ? RMX_HCI_POWER_CHANGED : RMX_HCI_POWER_ERROR);
+		      m.fail==3 ? RMX_HCI_POST_POWER_ERROR : RMX_HCI_POWER_ERROR);
 	m.fail=0;
 	for (unsigned int i=0; i<18; i++) {
 		u32 previous=m.regs[i];
