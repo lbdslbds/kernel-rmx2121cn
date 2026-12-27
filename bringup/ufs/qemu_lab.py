@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 
-from fixture import CASES, digest, expected_text, prepare
+from fixture import CASES, FORCE_GPT, digest, expected_text, prepare
 from trace_check import verify_trace, verify_guard
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "minimal-initramfs"))
@@ -109,7 +109,8 @@ def run_case(case, kernel, tools):
                "-cpu", "max", "-smp", "2", "-m", "768", "-nodefaults", "-display", "none",
                "-monitor", "none", "-serial", "stdio", "-nic", "none", "-no-reboot",
                "-kernel", str(kernel / "Image"), "-initrd", str(rd), "-append",
-               "console=ttyAMA0 rdinit=/launch loglevel=6 panic=-1 printk.devkmsg=on",
+               "console=ttyAMA0 rdinit=/launch loglevel=6 panic=-1 printk.devkmsg=on" +
+               (" gpt" if case in FORCE_GPT else ""),
                "-D", str(trace), "-trace", "events=" + str(events), "-device", "ufs,id=ufs0"]
         for n in range(len(units)):
             disk = media / f"lun{n}.raw"
@@ -119,7 +120,7 @@ def run_case(case, kernel, tools):
         with log.open("wb") as out, subprocess.Popen(cmd, stdin=subprocess.DEVNULL,
                                                        stdout=out, stderr=subprocess.STDOUT) as proc:
             try:
-                deadline = time.monotonic() + 110
+                deadline = time.monotonic() + 160
                 while time.monotonic() < deadline:
                     data = log.read_bytes()
                     if OK in data:
@@ -143,8 +144,18 @@ def run_case(case, kernel, tools):
                 print("UFS trace lines:", len(events_text.splitlines()))
                 print("\n".join(events_text.splitlines()[-5:]))
         proof = guest_check(console, units)
+        backup = "Primary GPT is invalid, using alternate GPT." in console
+        primary = "Alternate GPT is invalid, using primary GPT." in console
+        if backup != (case == "backup-recovery") or primary != (case == "alternate-damaged"):
+            raise ValueError("unexpected GPT selection")
+        proof.update(gpt_option=case in FORCE_GPT, backup_selected=backup, bad_alternate_ignored=primary)
         commands = verify_trace(events_text, len(units))
         commands["kernel_guard"] = verify_guard(console, commands["queries"]["set_flag"])
+        if case == "third-lun-gpt":
+            if ("RMX_UFS_ADB_SAME_TRANSPORT idle=60 uid=2000 ro=3" not in console or
+                    "0f" not in commands["kernel_guard"]["blocked_write_attributes"]):
+                raise ValueError("missing authenticated ADB recheck or RTC write denial")
+            proof["same_transport_idle_seconds"] = 60
         for u in units:
             if digest((media / f"lun{u['lun']}.raw").read_bytes()) != u["sha256"]:
                 raise ValueError("backing image changed")

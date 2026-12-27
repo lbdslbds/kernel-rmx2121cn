@@ -47,8 +47,17 @@ class SyntheticMedia(unittest.TestCase):
                             self.assertLessEqual(end, count - 6)
                             last = end
                             self.assertEqual(part["sha256"], digest(blob[start * BS:(end+1) * BS]))
-                    self.assertEqual(ok, [lun != 0 or case == "intact", lun != 0 or case != "both-damaged"])
-                    self.assertEqual(len(info["partitions"]), 2 if any(ok) else 0)
+                    self.assertEqual(ok, [lun != 0 or case in ("intact", "alternate-damaged"),
+                                          lun != 0 or case not in ("both-damaged", "alternate-damaged")])
+                    found = ok[0] or (case == "backup-recovery" and ok[1])
+                    self.assertEqual(len(info["partitions"]), 2 if found else 0)
+
+    def test_only_recovery_option_changes(self):
+        default, hidden = make_unit(0, "primary-damaged")
+        forced, recovered = make_unit(0, "backup-recovery")
+        self.assertEqual(default, forced)
+        self.assertEqual(hidden["partitions"], [])
+        self.assertEqual(recovered["partitions"], make_unit(0, "intact")[1]["partitions"])
 
     def test_no_arbitrary_images(self):
         with tempfile.TemporaryDirectory() as tmp:

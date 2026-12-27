@@ -3,6 +3,7 @@
 #include <linux/fs.h>
 #include <openssl/evp.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #define LAB_BLOCK 4096U
 struct part {
@@ -90,7 +91,7 @@ static void check_bytes(const char *dev, unsigned blocks, const char *sha)
     dprintf(1, "RMX_UFS_HASH %s %s\n", dev, hex);
 }
 
-static void check_ufs(void)
+static unsigned check_ufs(void)
 {
     struct unit info[3] = {0};
     unsigned units, total_parts = 0;
@@ -152,4 +153,5 @@ static void check_ufs(void)
     while ((e = readdir(d))) if (e->d_name[0] != '.') count++;
     CHECK(!closedir(d) && seen == (1U << units) - 1 && count == units + total_parts);
     dprintf(1, "RMX_UFS_OK devices=%u ro=1\n", count);
+    return units;
 }

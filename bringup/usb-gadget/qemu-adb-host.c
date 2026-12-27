@@ -87,7 +87,7 @@ int main(void)
     fd=locate();
     CHECK(fd>=0);
 #ifdef RMX_UFS_LAB
-    check_ufs();
+    unsigned units = check_ufs();
 #endif
     int len=read(fd,data,4096), adb=0;
     for (int i=0;i+2<=len && data[i]>=2 && i+data[i]<=len;i+=data[i]) {
@@ -139,6 +139,29 @@ int main(void)
 #ifdef RMX_UFS_LAB
     CHECK(!strncmp(reply+5,"6.18.33-rmx2121-ufs-lab\n",strlen("6.18.33-rmx2121-ufs-lab\n")));
     dprintf(1,"RMX_UFS_ADB_BEGIN\n%s",reply);
+    CHECK(!recvpacket("CLSE",&a) && a==local);
+    if (units==3) {
+        struct timespec begin, end_time;
+        CHECK(clock_gettime(CLOCK_MONOTONIC,&begin)==0);
+        unsigned left=60;
+        while (left) left=sleep(left);
+        char again[]="shell:id -u; uname -r; cat /sys/class/block/sd?/ro; echo UFS_ALIVE";
+        sendpkt("OPEN",2,0,again,sizeof(again));
+        CHECK(!recvpacket("OKAY",&a) && a!=local);
+        local=a;
+        reply[0]=0;
+        while (!strstr(reply,"UFS_ALIVE\n")) {
+            unsigned got=recvpacket("WRTE",&a);
+            CHECK(a==local && got && strlen(reply)+got<sizeof(reply));
+            strcat(reply,(char *)data);
+            sendpkt("OKAY",2,local,NULL,0);
+        }
+        CHECK(!recvpacket("CLSE",&a) && a==local);
+        CHECK(clock_gettime(CLOCK_MONOTONIC,&end_time)==0);
+        CHECK(end_time.tv_sec-begin.tv_sec>=60);
+        CHECK(!strcmp(reply,"2000\n6.18.33-rmx2121-ufs-lab\n1\n1\n1\nUFS_ALIVE\n"));
+        dprintf(1,"RMX_UFS_ADB_SAME_TRANSPORT idle=60 uid=2000 ro=3\n");
+    }
 #endif
     dprintf(1,"RMX_TEST_OK high-speed AUTH uid=2000 uname=6.18.33\n");
     return 0;

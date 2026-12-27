@@ -9,7 +9,9 @@ BS = 4096
 ENTRIES = 128
 ENTRY = 128
 TABLE_BLOCKS = ENTRIES * ENTRY // BS
-CASES = ("intact", "primary-damaged", "both-damaged", "third-lun-gpt")
+CASES = ("intact", "primary-damaged", "backup-recovery", "alternate-damaged",
+         "both-damaged", "third-lun-gpt")
+FORCE_GPT = {"backup-recovery", "both-damaged"}
 LAYOUTS = (
     (2048, (("boot-lab", 256, 256), ("system-lab", 768, 1024))),
     (3072, (("metadata-lab", 256, 512), ("scratch-lab", 1024, 1536))),
@@ -61,10 +63,13 @@ def make_unit(lun, case):
                                     entries, ENTRIES, ENTRY, binascii.crc32(table)))
         struct.pack_into("<I", hdr, 16, binascii.crc32(hdr))
         # Damage checksums, preserving data, LBA fields and signatures. LUN 1 is the control.
-        if lun == 0 and (case == "both-damaged" or (case == "primary-damaged" and here == 1)):
+        if lun == 0 and (case == "both-damaged" or
+                         (case in ("primary-damaged", "backup-recovery") and here == 1) or
+                         (case == "alternate-damaged" and here == end)):
             hdr[16] ^= 1
         disk[here * BS:here * BS + len(hdr)] = hdr
-    if lun == 0 and case == "both-damaged":
+    # ACK efi.c tries the last LBA without a valid primary only with the gpt option.
+    if lun == 0 and case in ("primary-damaged", "both-damaged"):
         expected.clear()
     return disk, dict(lun=lun, blocks=blocks, sha256=digest(disk), partitions=expected)
 
