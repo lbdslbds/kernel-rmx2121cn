@@ -76,6 +76,19 @@ static void rmx_host_store(void *ctx, u32 reg, u32 val)
 			 r->issued == r->answered + 1 && rmx_idle_io(r) && rmx_bases(r);
 		break;
 	}
+	/* Recheck here too. The caller may have been preempted between its
+	 * validation and this final store. Do not try to clear a busy slot.
+	 */
+	if (permit && reg != RMX_IE && reg != RMX_IS) {
+		u32 tr = readl(b->hci + RMX_TRS), tm = readl(b->hci + RMX_MRS);
+		u32 before_tr = reg == RMX_TDB || (reg == RMX_TRS && !val);
+		u32 before_tm = reg == RMX_TDB || reg == RMX_TRS || (reg == RMX_MRS && !val);
+
+		permit = tr == before_tr && tm == before_tm &&
+			 readl(b->hci + RMX_CS) == r->entry.hcs &&
+			 readl(b->hci + RMX_AG) == r->entry.ag && !readl(b->hci + RMX_AH) &&
+			 readl(b->hci + RMX_REFCLK) == 3 && rmx_idle_io(r);
+	}
 	if (b->forbidden_write || !permit) {
 		b->forbidden_write = true;
 		return;

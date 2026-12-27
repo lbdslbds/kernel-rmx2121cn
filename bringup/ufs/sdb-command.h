@@ -97,6 +97,15 @@ static inline bool rmx_sdb_areas(const struct rmx_sdb_io *io)
 	if (((__UINTPTR_TYPE__)io->utrd | (__UINTPTR_TYPE__)io->ucd |
 	     (__UINTPTR_TYPE__)io->data) & 4095)
 		return false;
+	/* Clearing or completing a DMA page must never reset the one-shot latch. */
+	if (io->init_consumed) {
+		__UINTPTR_TYPE__ page = (__UINTPTR_TYPE__)io->init_consumed >> 12;
+
+		if (page == ((__UINTPTR_TYPE__)io->utrd >> 12) ||
+		    page == ((__UINTPTR_TYPE__)io->ucd >> 12) ||
+		    page == ((__UINTPTR_TYPE__)io->data >> 12))
+			return false;
+	}
 	return io->utrd != io->ucd && io->utrd != io->data && io->ucd != io->data;
 }
 
@@ -340,7 +349,7 @@ static inline enum rmx_sdb_rc rmx_sdb_complete(const struct rmx_sdb_io *io,
 	sense = rmx_sdb_be16(rsp + 32);
 	if (sense > 18 || (seg != sense + 2 && (seg || sense)) ||
 	    !rmx_sdb_zero(rsp + 34 + sense, 512 - 34 - sense) ||
-	    resid > (u32)n || (rsp[1] && !resid))
+	    resid > (u32)n || (!!rsp[1] != !!resid))
 		return RMX_SDB_INVALID;
 	r->status = rsp[7];
 	if (r->status == 2) {

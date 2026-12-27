@@ -100,6 +100,12 @@ static void invalid_areas(void)
 	x = io;
 	x.init_consumed = NULL;
 	reject(x, set);
+	x.init_consumed = (bool *)(void *)(x.utrd + 4095);
+	reject(x, set);
+	x.init_consumed = (bool *)(void *)(x.ucd + 12);
+	reject(x, set);
+	x.init_consumed = (bool *)(void *)x.data;
+	reject(x, set);
 }
 
 static void flip(u8 *p, u32 n, const struct rmx_sdb_cmd *cmd)
@@ -277,6 +283,10 @@ static void responses(void)
 		}
 	}
 	p[23] = 0;
+	p[12] = p[13] = 0; /* missing READ FLAG echo in older QEMU */
+	assert(rmx_sdb_complete(&io, &init, &r) == RMX_SDB_INVALID);
+	p[12] = 5;
+	p[13] = 1;
 	p[6] = 0xf8;
 	assert(rmx_sdb_complete(&io, &init, &r) == RMX_SDB_INVALID);
 	p[6] = 0;
@@ -303,6 +313,11 @@ static void responses(void)
 	p[41] = 10;
 	p[46] = 0x29;
 	assert(rmx_sdb_complete(&io, &tur, &r) == RMX_SDB_CHECK && r.sense_key == 6 && r.asc == 0x29);
+	p[10] = 20;
+	p[11] = 0;
+	assert(rmx_sdb_complete(&io, &tur, &r) == RMX_SDB_INVALID);
+	p[10] = 0;
+	p[11] = 20;
 	p[33]++;
 	assert(rmx_sdb_complete(&io, &tur, &r) == RMX_SDB_INVALID);
 	p[33]--;
@@ -324,6 +339,11 @@ static void responses(void)
 	data[2] = 0x20;
 	data[7] = 0;
 	assert(rmx_sdb_complete(&io, &sense, &r) == RMX_SDB_OK && r.sense_key == 5 && r.asc == 0x20);
+	p[1] = 0;
+	assert(rmx_sdb_complete(&io, &sense, &r) == RMX_SDB_INVALID);
+	p[1] = 0x20;
+	p[15] = 0;
+	assert(rmx_sdb_complete(&io, &sense, &r) == RMX_SDB_INVALID);
 	p[15] = 19;
 	assert(rmx_sdb_complete(&io, &sense, &r) == RMX_SDB_INVALID);
 	p = start(&inquiry);
@@ -350,6 +370,12 @@ static void responses(void)
 	data[0] = 0x55;
 	data[4095] = 0xa5;
 	assert(rmx_sdb_complete(&io, &block, &r) == RMX_SDB_OK);
+	p[10] = 2; /* double-swapped DSL in older QEMU */
+	assert(rmx_sdb_complete(&io, &block, &r) == RMX_SDB_INVALID);
+	p[10] = 0;
+	p[11] = 2;
+	assert(rmx_sdb_complete(&io, &block, &r) == RMX_SDB_OK);
+	p[11] = 0;
 	for (i = 1; i < 256; ++i) {
 		desc[8] = (u8)i;
 		assert(rmx_sdb_complete(&io, &block, &r) == RMX_SDB_INVALID);
