@@ -12,6 +12,25 @@ COMMAND = re.compile(r"ufs_exec_scsi_cmd slot \d+, lun 0x([0-9a-f]+), opcode 0x(
 MANAGEMENT = re.compile(r"ufs_exec_query_cmd slot \d+, opcode 0x([0-9a-f]+)$")
 
 
+def verify_guard(console, emitted_sets):
+    denied = Counter()
+    init_count = 0
+    for line in console.splitlines():
+        if "RMX_UFS_GUARD " not in line:
+            continue
+        label = line.split("RMX_UFS_GUARD ", 1)[1]
+        match = re.fullmatch(r"query-denied op=04 idn=([0-9a-f]{2})", label)
+        if match:
+            denied[match.group(1)] += 1
+        elif label == "init-flag idn=01":
+            init_count += 1
+        else:
+            raise ValueError(f"unrecognized UFS guard event: {label[:80]}")
+    if not denied or not init_count or init_count != emitted_sets:
+        raise ValueError("missing WRITE_ATTR denial or fDeviceInit trace mismatch")
+    return dict(blocked_write_attributes=dict(denied), fdeviceinit_commands=init_count)
+
+
 def verify_trace(text):
     commands = Counter()
     management = Counter()

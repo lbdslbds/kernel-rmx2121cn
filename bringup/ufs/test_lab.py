@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fixture import BS, CASES, LAYOUTS, digest, make_unit, prepare
 from qemu_lab import guest_check, OK, RELEASE
-from trace_check import verify_trace
+from trace_check import verify_trace, verify_guard
 
 
 class SyntheticMedia(unittest.TestCase):
@@ -62,6 +62,14 @@ ufs_exec_scsi_cmd slot 2, lun 0x1, opcode 0x88
 
 
 class Evidence(unittest.TestCase):
+    def test_guard_must_agree_with_controller(self):
+        log = "RMX_UFS_GUARD init-flag idn=01\nRMX_UFS_GUARD query-denied op=04 idn=03"
+        self.assertEqual(verify_guard(log, 1)["blocked_write_attributes"], {"03": 1})
+        for bad, count in ((log, 2), (log.replace("01", "02"), 1), (log.splitlines()[0], 1),
+                           (log.replace("op=04", "op=06"), 1), ("", 0)):
+            with self.assertRaises(ValueError):
+                verify_guard(bad, count)
+
     def test_trace_is_fail_closed(self):
         self.assertEqual(verify_trace(TRACE)["read_commands"], {"0": 1, "1": 1})
         for invalid in ("", TRACE.replace("lun 0x1", "lun 0x0"), TRACE + "ufs_exec_scsi_cmd bad",

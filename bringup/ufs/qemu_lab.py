@@ -12,7 +12,7 @@ import tempfile
 import time
 
 from fixture import CASES, digest, expected_text, prepare
-from trace_check import verify_trace
+from trace_check import verify_trace, verify_guard
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "minimal-initramfs"))
 from build import archive_entries, make_newc, inspect_newc
@@ -28,7 +28,11 @@ def kernel_check(directory, revision):
     config = (directory / "final.config").read_bytes()
     required = ("USB_DUMMY_HCD", "USB_CONFIGFS_F_FS", "SCSI_UFSHCD_PCI", "PCI_HOST_GENERIC",
                 "SCSI_UFS_MEDIATEK", "PHY_MTK_UFS", "BLK_DEV_SD", "EFI_PARTITION")
+    policy = manifest["ufs_submission_policy"]
     if (not re.fullmatch("[0-9a-f]{40}", revision) or manifest["build_definitions_commit"] != revision
+            or not policy["qemu_only"] or policy["path"] != "drivers/ufs/core/ufshcd.c"
+            or policy["policy_sha256"] != digest(Path(__file__).with_name("media-policy.h").read_text().encode())
+            or b"RMX_UFS_GUARD query-denied" not in image
             or not manifest["usb_gadget_lab"] or not manifest["ufs_lab"] or not manifest["not_for_flashing"]
             or manifest["phone_boot_tested"] or manifest["physical_ufs_tested"] or "measured_fdt_layout" in manifest
             or manifest["source_commit"] != ACK or manifest["kernel_release"] != RELEASE
@@ -138,6 +142,7 @@ def run_case(case, kernel, tools):
                 print("\n".join(events_text.splitlines()[-5:]))
         proof = guest_check(console, units)
         commands = verify_trace(events_text)
+        commands["kernel_guard"] = verify_guard(console, commands["queries"]["set_flag"])
         for u in units:
             if digest((media / f"lun{u['lun']}.raw").read_bytes()) != u["sha256"]:
                 raise ValueError("backing image changed")
