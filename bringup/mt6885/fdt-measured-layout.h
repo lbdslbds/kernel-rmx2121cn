@@ -23,9 +23,6 @@ struct rmx_region {
 #include "rmx2121-usb-snapshot.h"
 #endif
 #if RMX_LAYOUT_USB_POWER_PROBE
-#ifdef RMX_UFS_OBSERVE
-static bool rmx_ufs_fdt_ok __initdata;
-#endif
 #include "rmx2121-usb-power-readout.h"
 #endif
 
@@ -100,9 +97,6 @@ static bool __init rmx_match_usb_power_nodes(const void *fdt)
 }
 #ifdef RMX_USB_DEVICE
 #include "rmx2121-usb-device-fdt.h"
-#ifdef RMX_UFS_OBSERVE
-#include "rmx2121-ufs-handoff-fdt.h"
-#endif
 #endif
 #endif
 
@@ -307,9 +301,6 @@ static int __init rmx_prepare_boot_fdt(const void *fdt, phys_addr_t phys)
 #if RMX_LAYOUT_USB_POWER_PROBE
 		rmx_usb_handoff_matches = rmx_match_usb_power_nodes(rmx_tree_buffer);
 		rmx_usb_port_matches = rmx_match_usb_port(rmx_tree_buffer);
-#ifdef RMX_UFS_OBSERVE
-		rmx_ufs_fdt_ok = rmx_ufs_match_handoff(rmx_tree_buffer);
-#endif
 #endif
 		pr_info("RMX618_LAYOUT: locked 12 measured ranges, console-only ramoops\n");
 	}

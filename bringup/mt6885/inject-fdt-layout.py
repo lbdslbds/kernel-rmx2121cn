@@ -116,12 +116,25 @@ def main():
             shutil.copyfile(HERE / "usb-snapshot.h", source / snapshot)
         if args.mode == "phone-usb-probe":
             shutil.copyfile(HERE / "usb-power-readout.h", source / usb_readout)
+        if observe:
+            # Keep optional calls out of the validated USB-only sources. Even
+            # inactive preprocessor lines can change the initcall symbol name.
+            patch = str(HERE / "ufs-observe.patch")
+            git("-c", "core.autocrlf=false", "apply", "--check", "--whitespace=error", patch)
+            git("-c", "core.autocrlf=false", "apply", "--whitespace=error", patch)
         subprocess.run([sys.executable, str(HERE / "fdt-measured-layout.py"),
                         "--mode", args.mode, "--model", str(args.model),
                         "--output", str(source / INPUTS[2]),
                         *(["--mirror-console"] if mirror else [])], check=True)
 
     actual = {path.as_posix(): sha256((source / path).read_bytes()).hexdigest() for path in inputs}
+    if observe:
+        expected = {
+            INPUTS[1]: "62058101490fcbfb2532e8d35fae7275663703400b9f6596e85a01806b484733",
+            usb_readout: "dd5e54e25b5e2ba6171abc4ff7343f62d195b68c9148f3c04cd247715c030865",
+        }
+        if any(actual[path.as_posix()] != digest for path, digest in expected.items()):
+            raise ValueError("unexpected observation hook integration")
     report = {"mode": args.mode, "source_commit": SOURCE, "files": actual,
               "source_model_sha256": sha256(args.model.read_bytes()).hexdigest()}
     if mirror:

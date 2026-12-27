@@ -1,0 +1,60 @@
+diff --git a/arch/arm64/kernel/rmx2121-layout.h b/arch/arm64/kernel/rmx2121-layout.h
+index 966d084..d5d4c0d 100644
+--- a/arch/arm64/kernel/rmx2121-layout.h
++++ b/arch/arm64/kernel/rmx2121-layout.h
+@@ -23,6 +23,9 @@ struct rmx_region {
+ #include "rmx2121-usb-snapshot.h"
+ #endif
+ #if RMX_LAYOUT_USB_POWER_PROBE
++#ifdef RMX_UFS_OBSERVE
++static bool rmx_ufs_fdt_ok __initdata;
++#endif
+ #include "rmx2121-usb-power-readout.h"
+ #endif
+ 
+@@ -97,6 +100,9 @@ static bool __init rmx_match_usb_power_nodes(const void *fdt)
+ }
+ #ifdef RMX_USB_DEVICE
+ #include "rmx2121-usb-device-fdt.h"
++#ifdef RMX_UFS_OBSERVE
++#include "rmx2121-ufs-handoff-fdt.h"
++#endif
+ #endif
+ #endif
+ 
+@@ -301,6 +307,9 @@ static int __init rmx_prepare_boot_fdt(const void *fdt, phys_addr_t phys)
+ #if RMX_LAYOUT_USB_POWER_PROBE
+ 		rmx_usb_handoff_matches = rmx_match_usb_power_nodes(rmx_tree_buffer);
+ 		rmx_usb_port_matches = rmx_match_usb_port(rmx_tree_buffer);
++#ifdef RMX_UFS_OBSERVE
++		rmx_ufs_fdt_ok = rmx_ufs_match_handoff(rmx_tree_buffer);
++#endif
+ #endif
+ 		pr_info("RMX618_LAYOUT: locked 12 measured ranges, console-only ramoops\n");
+ 	}
+diff --git a/arch/arm64/kernel/rmx2121-usb-power-readout.h b/arch/arm64/kernel/rmx2121-usb-power-readout.h
+index b8bd968..c4e50b2 100644
+--- a/arch/arm64/kernel/rmx2121-usb-power-readout.h
++++ b/arch/arm64/kernel/rmx2121-usb-power-readout.h
+@@ -166,6 +166,10 @@ static int __init rmx_pmic_read(void __iomem *base, u16 address, u16 *result)
+ 	return err;
+ }
+ 
++#ifdef RMX_UFS_OBSERVE
++#include "rmx2121-ufs-handoff-readout.h"
++#endif
++
+ static void __init rmx_pmic_readout(void __iomem *base, bool clocks_on)
+ {
+ 	u32 init = readl(base + RMX_PMIF_INIT_DONE);
+@@ -226,6 +230,10 @@ static void __init rmx_pmic_readout(void __iomem *base, bool clocks_on)
+ 		rmx_usb_port_readout();
+ 	else
+ 		pr_info("rmx-usb-port: skipped, check board, clocks, chip and rail monitors\n");
++#ifdef RMX_UFS_OBSERVE
++	/* Do not change USB admission or hold PMIF beyond this initcall. */
++	rmx_ufs_snapshot(base, chip);
++#endif
+ }
+ 
+ static int __init rmx_usb_power_readout(void)
