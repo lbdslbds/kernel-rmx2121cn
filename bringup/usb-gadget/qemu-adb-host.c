@@ -14,7 +14,7 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
-#define CHECK(x) do { if (!(x)) { dprintf(1,"RMX_TEST_FAIL line=%d errno=%d\n",__LINE__,errno); _exit(1); } } while (0)
+#define CHECK(x) do { if (!(x)) { dprintf(1,"RMX_TEST_FAIL file=%s line=%d errno=%d\n",__FILE__,__LINE__,errno); _exit(1); } } while (0)
 static int fd, in, out;
 static unsigned char data[4097];
 #ifdef RMX_UFS_LAB

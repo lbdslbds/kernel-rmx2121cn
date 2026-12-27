@@ -150,6 +150,9 @@ def run_case(case, kernel, tools):
         proof = guest_check(console, units)
         if lp:
             verify_mappings(console, lp)
+            lp.update(guest_mapping_source="verified super metadata", both_mounted_read_only=True,
+                      uid2000_file_hashes_verified=True, uid2000_raw_access_denied=True,
+                      mapped_root_pwrite_denied="EPERM")
             proof["logical_partitions"] = lp
         backup = "Primary GPT is invalid, using alternate GPT." in console
         primary = "Alternate GPT is invalid, using primary GPT." in console
@@ -175,6 +178,8 @@ def verify_mappings(log, info):
     reply = "RMX_LP_ADB_BEGIN\n2000\ndm-0:ro:denied\ndm-1:ro:denied\n"
     for i, vol in enumerate(info["volumes"]):
         dev = f"dm-{i}"
+        if log.count(f"RMX_LP_DENIED {dev} pwrite=EPERM\n") != 1:
+            raise ValueError("missing mapped device write denial")
         if log.count(f"RMX_UFS_HASH {dev} {vol['image_sha256']}\n") != 1:
             raise ValueError("mapped filesystem hash mismatch")
         msg = f"RMX_LP_MOUNT {vol['name']} {vol['filesystem']} extents={vol['extent_count']} ro=1\n"

@@ -70,9 +70,21 @@ static void check_bytes(const char *dev, unsigned blocks, const char *sha)
     CHECK(!ioctl(f, BLKSSZGET, &bs) && bs == LAB_BLOCK);
     CHECK(!ioctl(f, BLKGETSIZE64, &bytes) && bytes == (uint64_t)blocks * LAB_BLOCK);
     CHECK(number(dev, "ro") == 1 && number(dev, "size") == bytes / 512);
-    // Request a write-only descriptor on the synthetic device. No data is submitted.
+    // sd_open rejects write opens. dm_blk_open leaves the read-only check to
+    // blkdev_write_iter. Exercise that check only on our two QEMU mappings.
     int denied = open(path, O_WRONLY | O_CLOEXEC);
-    CHECK(denied == -1 && (errno == EROFS || errno == EACCES || errno == EPERM));
+    if (!strcmp(dev, "dm-0") || !strcmp(dev, "dm-1")) {
+        struct stat mapped;
+        unsigned char test[LAB_BLOCK];
+        memset(test, 0x5a, sizeof(test));
+        CHECK(denied >= 0 && !fstat(denied, &mapped) && mapped.st_rdev == st.st_rdev);
+        CHECK(!ioctl(denied, BLKROGET, &ro) && ro == 1);
+        CHECK(pwrite(denied, test, sizeof(test), 0) == -1 && errno == EPERM);
+        CHECK(!close(denied));
+        dprintf(1, "RMX_LP_DENIED %s pwrite=EPERM\n", dev);
+    } else {
+        CHECK(denied == -1 && (errno == EROFS || errno == EACCES || errno == EPERM));
+    }
     EVP_MD_CTX *ctx = EVP_MD_CTX_new();
     CHECK(ctx && EVP_DigestInit_ex(ctx, EVP_sha256(), NULL));
     unsigned char buf[65536], sum[32];
