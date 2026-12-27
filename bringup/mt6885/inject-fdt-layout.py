@@ -64,6 +64,9 @@ def main():
     device = os.environ.get("RMX_USB_DEVICE", "0") == "1"
     observe = os.environ.get("RMX_UFS_OBSERVE", "0") == "1"
     hci = os.environ.get("RMX_UFS_HCI_OBSERVE", "0") == "1"
+    sdb = os.environ.get("RMX_UFS_SDB", "0") == "1"
+    if sdb and not hci:
+        raise ValueError("SDB requires both hardware observers")
     if hci and not observe:
         raise ValueError("HCI status requires the clock and regulator observer")
     if observe and not device:
@@ -94,6 +97,11 @@ def main():
             if hci:
                 handoff.update({SETUP.with_name("rmx2121-ufs-" + name): HERE.parent / "ufs" / name
                                 for name in ("host-readout.h", "host-policy.h")})
+            if sdb:
+                handoff.update({SETUP.with_name(name): HERE.parent / "ufs" / name
+                                for name in ("sdb-command.h", "sdb-engine.h", "sdb-driver.h")})
+                sha_cfg = Path("lib/crypto/Kconfig")
+                inputs += (sha_cfg,)
             inputs += tuple(handoff)
 
     def git(*command):
@@ -140,6 +148,13 @@ def main():
                 new = "#define RMX_UFS_OBSERVE 1\n" + new
                 if hci:
                     add_host_observation(source)
+                if sdb:
+                    cfg = (source / sha_cfg).read_bytes()
+                    if sha256(cfg).hexdigest() != "b2e4412e7289d8c9b494f1b8b718daa467326608a1a59a2da6e068a696972228":
+                        raise ValueError("unexpected SHA library Kconfig")
+                    (source / sha_cfg).write_bytes(cfg + b"\nconfig RMX_SDB_DIAGNOSTIC\n\tdef_bool y\n\tselect CRYPTO_LIB_SHA256\n")
+                    new = new.replace('#include "rmx2121-layout.h"',
+                                      '#include "rmx2121-layout.h"\n#include "sdb-driver.h"')
         setup = """	if (dt_virt) {
 		int error = rmx_prepare_boot_fdt(dt_virt, dt_phys);
 
@@ -185,7 +200,9 @@ def main():
     if observe:
         report["ufs_prerequisite_snapshot_only"] = not hci
         if hci:
-            report["ufs_host_register_snapshot_only"] = True
+            report["ufs_host_register_snapshot_only"] = not sdb
+        if sdb:
+            report["ufs_bounded_polled_reader"] = True
     if args.verify_only:
         if json.loads(target.read_bytes()) != report:
             raise ValueError("measured layout source changed during construction")
