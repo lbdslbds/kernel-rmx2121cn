@@ -79,7 +79,17 @@ static void rmx_host_store(void *ctx, u32 reg, u32 val)
 	/* Recheck here too. The caller may have been preempted between its
 	 * validation and this final store. Do not try to clear a busy slot.
 	 */
-	if (permit && reg != RMX_IE && reg != RMX_IS) {
+	if (permit && (reg == RMX_IE || reg == RMX_IS)) {
+		u32 ie = reg == RMX_IE ? r->entry.ie : 0;
+		u32 pending = reg == RMX_IE ? r->entry.is : val;
+
+		permit = !readl(b->hci + RMX_TDB) && !readl(b->hci + RMX_MDB) &&
+			 readl(b->hci + RMX_TRS) == 1 && readl(b->hci + RMX_MRS) == 1 &&
+			 readl(b->hci + RMX_CE) == 1 && readl(b->hci + RMX_CS) == r->entry.hcs &&
+			 readl(b->hci + RMX_AG) == r->entry.ag && !readl(b->hci + RMX_AH) &&
+			 readl(b->hci + RMX_REFCLK) == 3 &&
+			 readl(b->hci + RMX_IE) == ie && readl(b->hci + RMX_IS) == pending;
+	} else if (permit) {
 		u32 tr = readl(b->hci + RMX_TRS), tm = readl(b->hci + RMX_MRS);
 		u32 before_tr = reg == RMX_TDB || (reg == RMX_TRS && !val);
 		u32 before_tm = reg == RMX_TDB || reg == RMX_TRS || (reg == RMX_MRS && !val);
@@ -248,7 +258,7 @@ static ssize_t rmx_sdb_show(struct kobject *kobj, struct kobj_attribute *attr, c
 {
 	struct rmx_sdb_board *b = &rmx_board;
 	struct rmx_reader *r = &b->r;
-	struct rmx_snapshot *s = &r->last;
+	struct rmx_sdb_snapshot *s = &r->last;
 	unsigned int i;
 	int len;
 

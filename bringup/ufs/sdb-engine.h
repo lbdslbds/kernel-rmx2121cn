@@ -34,7 +34,7 @@ enum rmx_reg {
 	RMX_REFCLK = 0x144
 };
 
-struct rmx_snapshot {
+struct rmx_sdb_snapshot {
 	u32 cap, ver, hcs, hce, ref, ahit, ie, is, tr, tm, tr_run, tm_run, ag;
 };
 
@@ -56,7 +56,7 @@ struct rmx_reader {
 	struct rmx_sdb_hw hw;
 	struct rmx_sdb_io io;
 	struct rmx_sdb_plan plan;
-	struct rmx_snapshot boot, entry, last;
+	struct rmx_sdb_snapshot boot, entry, last;
 	struct rmx_sdb_result result;
 	struct rmx_sdb_cmd last_cmd;
 	enum rmx_step step;
@@ -140,7 +140,7 @@ static inline void rmx_wr(struct rmx_reader *r, u32 reg, u32 val)
 	r->hw.wr(r->hw.ctx, reg, val);
 }
 
-static inline void rmx_snap(struct rmx_reader *r, struct rmx_snapshot *s)
+static inline void rmx_snap(struct rmx_reader *r, struct rmx_sdb_snapshot *s)
 {
 	s->cap = rmx_rd(r, RMX_CAP);
 	s->ver = rmx_rd(r, RMX_VER);
@@ -159,7 +159,7 @@ static inline void rmx_snap(struct rmx_reader *r, struct rmx_snapshot *s)
 
 static inline enum rmx_err rmx_stable(struct rmx_reader *r, u32 run, bool inherited)
 {
-	struct rmx_snapshot a, *s = &r->last;
+	struct rmx_sdb_snapshot a, *s = &r->last;
 
 	if (!r->hw.powered(r->hw.ctx))
 		return RMX_POWER;
