@@ -4,12 +4,28 @@ import struct
 import unittest
 
 from fixture import DENSE_CASE, LP_CASE, LP_INDEX, BS, dense_layout, make_unit
-from lp_fixture import META_BYTES, MIB, PARTS, PAGE, SIZE, SLOT, metadata
+from lp_fixture import META_BYTES, MIB, PARTS, PAGE, SIZE, SLOT, marker, metadata
 from lp_layout import checksum, crc32c, filesystem_header, first_stage, inspect, parse_slot
-from qemu_lab import verify_aliases, verify_mappings
+from qemu_lab import verify_aliases, verify_mappings, verify_streams
 
 
 class LogicalPartitions(unittest.TestCase):
+    def test_binary_adb_stream_evidence(self):
+        log, volumes = "", []
+        for name, _, _, _ in PARTS:
+            data = marker(name)
+            value = checksum(data).hex()
+            volumes.append(dict(name=name, file_sha256=value))
+            log += f"RMX_LP_STREAM {name} bytes={len(data)} packets=2048 sha256={value}\n"
+        lp = dict(volumes=volumes)
+        streams = verify_streams(log,lp)
+        self.assertEqual(sum(v["bytes"] for v in streams), 10*MIB + 2*(65536+14*8192))
+        for bad in (log.splitlines()[0], log*2, log.replace("packets=2048","packets=1"),
+                    log.replace("vendor_lab","system_lab"), log.replace("bytes=","bytes=1"),
+                    log.replace(streams[0]["sha256"], "0"*64)):
+            with self.assertRaises(ValueError):
+                verify_streams(bad,lp)
+
     def test_by_name_requires_each_exact_alias_on_correct_node(self):
         names = [name for name, start, length in dense_layout()]
         unit = dict(partitions=[dict(name=name, number=i) for i, name in enumerate(names, 1)])
@@ -99,6 +115,8 @@ class LogicalPartitions(unittest.TestCase):
         self.assertEqual(len({p["name"] for p in unit["partitions"]}), 64)
         self.assertEqual(unit["partitions"][-1]["name"], "super")
         self.assertEqual(struct.unpack_from("<Q", disk, BS + 40)[0], 34)
+        self.assertEqual(disk[BS+56:BS+72], bytes(16))
+        self.assertEqual(disk[-BS+56:-BS+72], bytes(16))
         table = disk[2*BS:6*BS]
         self.assertEqual(table, disk[-8*BS:-4*BS])
         self.assertEqual(binascii.crc32(table), struct.unpack_from("<I", disk, BS+88)[0])

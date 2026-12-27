@@ -19,6 +19,7 @@ static int fd, in, out;
 static unsigned char data[4097];
 #ifdef RMX_UFS_LAB
 #include "../ufs/guest.h"
+static unsigned remote_id;
 #endif
 
 static int field(const char *node,const char *attr)
@@ -74,26 +75,60 @@ static unsigned recvpacket(const char *tag,unsigned *a)
     unsigned h[6];
     bulk(in,h,24);
     CHECK(!memcmp(h,tag,4) && h[5]==~h[0] && h[3]<=4096);
+#ifdef RMX_UFS_LAB
+    remote_id=h[2];
+#endif
     if (h[3]) bulk(in,data,h[3]);
     data[h[3]]=0; *a=h[1];
     return h[3];
 }
 
 #ifdef RMX_UFS_LAB
-static void followup(unsigned previous, char *cmd, const char *sentinel, char *reply, size_t room)
+static unsigned followup(unsigned previous, char *cmd, const char *sentinel, char *reply, size_t room)
 {
     unsigned a;
     sendpkt("OPEN",2,0,cmd,strlen(cmd)+1);
-    CHECK(!recvpacket("OKAY",&a) && a!=previous);
+    CHECK(!recvpacket("OKAY",&a) && a!=previous && remote_id==2);
     unsigned local=a;
     reply[0]=0;
     while (!strstr(reply,sentinel)) {
         unsigned got=recvpacket("WRTE",&a);
-        CHECK(a==local && got && strlen(reply)+got<room);
+        CHECK(a==local && remote_id==2 && got && !memchr(data,0,got) && strlen(reply)+got<room);
         strcat(reply,(char *)data);
         sendpkt("OKAY",2,local,NULL,0);
     }
-    CHECK(!recvpacket("CLSE",&a) && a==local);
+    CHECK(!recvpacket("CLSE",&a) && a==local && remote_id==2);
+    return local;
+}
+
+// Stream actual binary data across the same authenticated dummy transport.
+// Only digests and byte counts reach the console. No access to a raw volume.
+static unsigned stream_file(unsigned previous, unsigned stream, const char *volume, unsigned mib)
+{
+    char command[128], hex[65];
+    unsigned local, a, count=0, packets=0, length;
+    unsigned bytes=mib*1024*1024 + 65536 + 8192*(sizeof("UFS ARM64 lab\n")-1);
+    int n=snprintf(command,sizeof(command),"shell:test \"$(id -u)\" = 2000 && cat /%s/probe.bin",volume);
+    CHECK(n>0 && n<(int)sizeof(command));
+    sendpkt("OPEN",stream,0,command,n+1);
+    CHECK(!recvpacket("OKAY",&local) && local>previous && remote_id==stream);
+    EVP_MD_CTX *ctx=EVP_MD_CTX_new();
+    CHECK(ctx && EVP_DigestInit_ex(ctx,EVP_sha256(),NULL));
+    while (count<bytes) {
+        unsigned got=recvpacket("WRTE",&a);
+        CHECK(a==local && remote_id==stream && got && got<=bytes-count);
+        CHECK(EVP_DigestUpdate(ctx,data,got));
+        count+=got;
+        packets++;
+        sendpkt("OKAY",stream,local,NULL,0);
+    }
+    CHECK(!recvpacket("CLSE",&a) && a==local && remote_id==stream);
+    unsigned char sum[32];
+    CHECK(EVP_DigestFinal_ex(ctx,sum,&length) && length==32);
+    EVP_MD_CTX_free(ctx);
+    for (unsigned i=0;i<length;i++) snprintf(hex+2*i,3,"%02x",sum[i]);
+    dprintf(1,"RMX_LP_STREAM %s bytes=%u packets=%u sha256=%s\n",volume,count,packets,hex);
+    return local;
 }
 #endif
 
@@ -188,8 +223,12 @@ int main(void)
             CHECK(strlen(lp)+sizeof(names)<=sizeof(lp));
             strcat(lp,names);
         }
-        followup(local,lp,scenario==DENSE?"NAMES_DONE\n":"LP_DONE\n",reply,sizeof(reply));
+        local=followup(local,lp,scenario==DENSE?"NAMES_DONE\n":"LP_DONE\n",reply,sizeof(reply));
         dprintf(1,"RMX_LP_ADB_BEGIN\n%s",reply);
+        if (scenario==DENSE) {
+            local=stream_file(local,3,"system_lab",4);
+            stream_file(local,4,"vendor_lab",6);
+        }
     }
 #endif
     dprintf(1,"RMX_TEST_OK high-speed AUTH uid=2000 uname=6.18.33\n");

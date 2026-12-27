@@ -78,10 +78,11 @@ def make_unit(lun, case, super_data=None):
         expected.append(dict(name=name, number=number, first_lba=start, blocks=length, sha256=digest(data)))
     end = blocks - 1
     first, backup = (34, end - 7) if case == DENSE_CASE else (2 + TABLE_BLOCKS, end - TABLE_BLOCKS)
+    disk_id = bytes(16) if case == DENSE_CASE else guid(f"disk{lun}")
     for here, other, entries in ((1, end, 2), (end, 1, backup)):
         disk[entries * BS:(entries + TABLE_BLOCKS) * BS] = table
         hdr = bytearray(HEADER.pack(b"EFI PART", 0x10000, HEADER.size, 0, 0, here, other,
-                                    first, backup - 1, guid(f"disk{lun}"),
+                                    first, backup - 1, disk_id,
                                     entries, ENTRIES, ENTRY, binascii.crc32(table)))
         struct.pack_into("<I", hdr, 16, binascii.crc32(hdr))
         # Damage checksums, preserving data, LBA fields and signatures. LUN 1 is the control.

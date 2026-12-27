@@ -12,7 +12,7 @@ import tempfile
 import time
 
 from fixture import CASES, DENSE_CASE, FORCE_GPT, LP_CASE, LP_INDEX, digest, expected_text, prepare
-from lp_fixture import make_super
+from lp_fixture import make_super, marker
 from trace_check import verify_trace, verify_guard
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "minimal-initramfs"))
@@ -119,6 +119,22 @@ def verify_aliases(log, unit, disk):
                 duplicate_collision_and_invalid_rejected=True, gpt_unchanged=True)
 
 
+def verify_streams(console, lp):
+    rows = re.findall(r"^RMX_LP_STREAM (\w+) bytes=(\d+) packets=(\d+) sha256=([0-9a-f]{64})$", console, re.M)
+    if len(rows) != 2 or console.count("RMX_LP_STREAM ") != 2:
+        raise ValueError("missing binary transport evidence")
+    streams = []
+    for (name, count, packets, value), volume in zip(rows, lp["volumes"], strict=True):
+        if name != volume["name"]:
+            raise ValueError("unexpected stream ordering")
+        expected = marker(name)
+        if (int(count) != len(expected) or not 0 < int(packets) <= len(expected) <= 4095*int(packets)
+                or value != volume["file_sha256"] or value != digest(expected)):
+            raise ValueError("binary ADB file stream mismatch")
+        streams.append(dict(name=name, bytes=int(count), packets=int(packets), sha256=value))
+    return streams
+
+
 def trace_evidence(text, console):
     # Keep only synthetic controller events for independent offline recounts.
     events = [line[line.index("ufs_exec_"):] for line in text.splitlines()
@@ -155,7 +171,7 @@ def run_case(case, kernel, tools, thread="multi"):
         with log.open("wb") as out, subprocess.Popen(cmd, stdin=subprocess.DEVNULL,
                                                        stdout=out, stderr=subprocess.STDOUT) as proc:
             try:
-                deadline = time.monotonic() + 160
+                deadline = time.monotonic() + (240 if case == DENSE_CASE else 160)
                 while time.monotonic() < deadline:
                     data = log.read_bytes()
                     if OK in data:
@@ -187,6 +203,8 @@ def run_case(case, kernel, tools, thread="multi"):
             lp["gpt_entry"] = number
             if case == DENSE_CASE:
                 lp["by_name"] = verify_aliases(console, units[2], disk)
+                lp["binary_adb_streams"] = verify_streams(console, lp)
+                lp["zero_disk_guid"] = True
             verify_mappings(console, lp)
             lp.update(guest_mapping_source="verified super metadata", both_mounted_read_only=True,
                       uid2000_file_hashes_verified=True, uid2000_raw_access_denied=True,
@@ -257,7 +275,7 @@ def main():
                     trace=item["trace"], evidence=item["evidence"], backing_unchanged=item["backing_unchanged"],
                                     authenticated=item["guest"]["authenticated"],
                                     logical_partitions_checked="logical_partitions" in item["guest"]))
-    report = dict(passed=True, schema=3, kernel_sha256=image_hash, kernel_revision=args.revision,
+    report = dict(passed=True, schema=4, kernel_sha256=image_hash, kernel_revision=args.revision,
                   source_commit=ACK, kernel_release=RELEASE, qemu=version,
                   test_revision=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
                   init_sha256=digest((args.tools / "init").read_bytes()), synthetic_only=True,
