@@ -1,0 +1,37 @@
+name: ARM64 UFS and USB lab kernel
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      RMX_USB_GADGET_LAB: "1"
+      RMX_UFS_LAB: "1"
+      LC_ALL: C.UTF-8
+      JOBS: "4"
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y bc bison build-essential clang flex git gzip libelf-dev libssl-dev lld llvm
+      - name: Link PCI and platform UFS with the dummy USB lab
+        run: |
+          bash scripts/build-minimal-ack.sh
+          cd artifacts/minimal-ack-ufs-lab/kernel
+          sha256sum -c SHA256SUMS
+          for symbol in ufshcd_pci_probe ufshcd_init ufs_mtk_probe ufs_mtk_phy_probe sd_probe mtu3_probe mtk_tphy_probe; do
+            grep -w "$symbol" System.map
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rmx2121-ufs-lab-kernel-${{ github.run_id }}
+          path: artifacts/minimal-ack-ufs-lab/
+          retention-days: 14

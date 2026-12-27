@@ -43,6 +43,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--usb-gadget-lab", action="store_true")
     parser.add_argument("--usb-device", action="store_true")
+    parser.add_argument("--ufs-lab", action="store_true")
     args = parser.parse_args()
     report = {"schema_version": 1, "passed": False, "errors": [],
               "not_for_flashing": True, "phone_boot_tested": False}
@@ -93,9 +94,25 @@ def main():
         selected_mtk = sorted(name for name, value in actual.items()
                               if value in ("y", "m") and MTK.search(name.removeprefix("CONFIG_")))
         modules = sorted(name for name, value in actual.items() if value == "m")
-        if selected_platforms:
-            report["errors"].append({"enabled_platform_families": selected_platforms})
+        expected_platforms = ["CONFIG_ARCH_MEDIATEK"] if args.ufs_lab else []
+        if selected_platforms != expected_platforms:
+            report["errors"].append({"expected_platform_families": expected_platforms,
+                                     "enabled_platform_families": selected_platforms})
         expected_mtk = ["CONFIG_PHY_MTK_TPHY"] if args.usb_gadget_lab or args.usb_device else []
+        if args.ufs_lab:
+            expected_mtk = sorted(expected_mtk + ["CONFIG_ARCH_MEDIATEK", "CONFIG_MTK_TIMER",
+                                                  "CONFIG_PHY_MTK_UFS", "CONFIG_SCSI_UFS_MEDIATEK"])
+            required = ("BLOCK", "SCSI", "SCSI_DMA", "BLK_DEV_SD", "EFI_PARTITION", "SCSI_UFSHCD",
+                        "SCSI_UFSHCD_PCI", "SCSI_UFSHCD_PLATFORM", "SCSI_UFS_MEDIATEK", "PHY_MTK_UFS",
+                        "PCI", "PCI_HOST_GENERIC", "PCI_MSI", "DEVTMPFS", "ZONE_DMA", "ZONE_DMA32")
+            forbidden = ("SCSI_UFS_BSG", "BLK_DEV_BSG", "CHR_DEV_SG", "SCSI_UFS_CRYPTO", "MMC",
+                         "DEVMEM", "NET", "USB_STORAGE", "WATCHDOG", "MODULES")
+            if (not args.usb_gadget_lab or args.usb_device or
+                    any(actual.get("CONFIG_" + n) != "y" for n in required) or
+                    any(actual.get("CONFIG_" + n, "n") != "n" for n in forbidden)):
+                report["errors"].append("Unexpected UFS lab driver selection")
+        elif any(actual.get("CONFIG_" + n, "n") != "n" for n in ("BLOCK", "SCSI", "PCI", "SCSI_UFSHCD")):
+            report["errors"].append("Block I/O is restricted to the isolated UFS lab")
         if selected_mtk != expected_mtk:
             report["errors"].append({"expected_mediatek_named_symbols": expected_mtk,
                                      "enabled_mediatek_named_symbols": selected_mtk})

@@ -8,6 +8,12 @@ inputs="$project_dir/bringup/minimal-core"
 layout="${RMX_FDT_LAYOUT:-}"
 gadget_lab="${RMX_USB_GADGET_LAB:-0}"
 device="${RMX_USB_DEVICE:-0}"
+ufs_lab="${RMX_UFS_LAB:-0}"
+case "$ufs_lab:$gadget_lab:$device:$layout:${RMX_MIRROR_CONSOLE:-0}" in
+  0:*) ;;
+  1:1:0::0) ;;
+  *) echo 'UFS lab requires the isolated virtual USB build and no phone options' >&2; exit 2 ;;
+esac
 if [[ "$device" == 1 && "$layout:$gadget_lab:${RMX_MIRROR_CONSOLE:-0}" != phone-usb-probe:0:1 ]]; then
   echo 'Device mode requires the mirrored phone build' >&2
   exit 2
@@ -22,6 +28,9 @@ case "$gadget_lab:$layout" in
   1:) artifact_root="$project_dir/artifacts/minimal-ack-usb-gadget" ;;
   *) printf '%s\n' 'The USB gadget lab uses its own QEMU build without a board FDT.' >&2; exit 2 ;;
 esac
+if [[ "$ufs_lab" == 1 ]]; then
+  artifact_root="$project_dir/artifacts/minimal-ack-ufs-lab"
+fi
 diagnostics="$artifact_root/diagnostics"
 kernel_outputs="$artifact_root/kernel"
 if [[ -e "$diagnostics/build.log" || -e "$kernel_outputs/build-manifest.json" ]]; then
@@ -94,9 +103,16 @@ if [[ "$device" == 1 ]]; then
 fi
 if [[ "$gadget_lab" == 1 ]]; then
   verify_flags+=(--usb-gadget-lab)
+  fragments=("$project_dir/bringup/usb-gadget/lab.config")
+  suffix="usb-gadget-lab"
+  if [[ "$ufs_lab" == 1 ]]; then
+    verify_flags+=(--ufs-lab)
+    fragments+=("$project_dir/bringup/ufs/lab.config")
+    suffix="ufs-lab"
+  fi
   bash "$source_dir/scripts/kconfig/merge_config.sh" -m -O "$task_temp" \
-    "$diagnostics/requested.config" "$project_dir/bringup/usb-gadget/lab.config"
-  sed 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-rmx2121-usb-gadget-lab"/' \
+    "$diagnostics/requested.config" "${fragments[@]}"
+  sed 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-rmx2121-'"$suffix"'"/' \
     "$task_temp/.config" > "$diagnostics/requested.config"
 fi
 if [[ -n "$layout" ]]; then
@@ -189,7 +205,7 @@ NOT an Android-compatible kernel. NOT a phone boot image. DO NOT FLASH.
 The build manifest records the enabled footprint of this variant.
 No phone testing is performed or authorized by this workflow.
 EOF
-python3 - "$kernel_outputs" "$diagnostics" "$layout" "$gadget_lab" "$device" <<'PY'
+python3 - "$kernel_outputs" "$diagnostics" "$layout" "$gadget_lab" "$device" "$ufs_lab" <<'PY'
 import gzip, hashlib, json, pathlib, re, struct, sys
 out, diag = map(pathlib.Path, sys.argv[1:3])
 layout = sys.argv[3]
@@ -201,6 +217,8 @@ if gadget_lab:
     expected = "6.18.33-rmx2121-usb-gadget-lab"
 if sys.argv[5] == "1":
     expected = "6.18.33-rmx2121-usb-device"
+if sys.argv[6] == "1":
+    expected = "6.18.33-rmx2121-ufs-lab"
 assert release == expected, release
 image = (out / 'Image').read_bytes()
 assert len(image) >= 64 and image[56:60] == b'ARMd'
@@ -223,6 +241,8 @@ if layout:
     manifest['measured_fdt_layout'] = json.loads((diag / 'measured-fdt-inputs.json').read_text())
 if gadget_lab:
     manifest['usb_gadget_lab'] = True
+if sys.argv[6] == "1":
+    manifest.update(ufs_lab=True, physical_ufs_tested=False, mediatek_ufs_link_only=True)
 (out / 'build-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
 with (out / 'SHA256SUMS').open('w') as stream:
     for path in sorted(out.iterdir()):
