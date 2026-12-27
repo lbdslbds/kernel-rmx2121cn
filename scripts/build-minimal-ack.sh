@@ -109,6 +109,8 @@ if [[ "$gadget_lab" == 1 ]]; then
     verify_flags+=(--ufs-lab)
     fragments+=("$project_dir/bringup/ufs/lab.config")
     suffix="ufs-lab"
+    policy=("$project_dir/bringup/ufs/install-media-policy.py" "$source_dir" "$diagnostics/ufs-policy.json")
+    python3 "${policy[@]}"
   fi
   bash "$source_dir/scripts/kconfig/merge_config.sh" -m -O "$task_temp" \
     "$diagnostics/requested.config" "${fragments[@]}"
@@ -173,6 +175,9 @@ cp "$build_dir/System.map" "$kernel_outputs/System.map"
 cp "$build_dir/.config" "$kernel_outputs/final.config"
 cp "$build_dir/include/config/kernel.release" "$kernel_outputs/kernelrelease.txt"
 git -C "$source_dir" status --porcelain > "$diagnostics/source-status-after.txt"
+if [[ "$ufs_lab" == 1 ]]; then
+  python3 "${policy[@]}" --verify-and-restore
+fi
 if [[ -n "$layout" ]]; then
   cmp "$diagnostics/source-status-with-layout.txt" "$diagnostics/source-status-after.txt"
   python3 "$layout_installer" --source "$source_dir" --mode "$layout" \
@@ -243,6 +248,7 @@ if gadget_lab:
     manifest['usb_gadget_lab'] = True
 if sys.argv[6] == "1":
     manifest.update(ufs_lab=True, physical_ufs_tested=False, mediatek_ufs_link_only=True)
+    manifest["ufs_submission_policy"] = json.loads((diag / "ufs-policy.json").read_bytes())
 (out / 'build-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
 with (out / 'SHA256SUMS').open('w') as stream:
     for path in sorted(out.iterdir()):

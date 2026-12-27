@@ -40,7 +40,8 @@ jobs:
           [[ "$rev" =~ ^[a-f0-9]{40}$ ]]
           git merge-base --is-ancestor "$rev" HEAD
           git diff --exit-code "$rev" HEAD -- scripts/build-minimal-ack.sh bringup/minimal-core \
-            patches/minimal-ack bringup/usb-gadget/lab.config bringup/ufs/lab.config .github/workflows/ufs-lab-kernel.yml
+            patches/minimal-ack bringup/usb-gadget/lab.config bringup/ufs/lab.config .github/workflows/ufs-lab-kernel.yml \
+            bringup/ufs/media-policy.h bringup/ufs/test-media-policy.c bringup/ufs/install-media-policy.py
           echo "$rev" > "$RUNNER_TEMP/revision"
           gh run download "$RUN" -n "rmx2121-ufs-lab-kernel-$RUN" -D "$RUNNER_TEMP/lab"
           (cd "$RUNNER_TEMP/lab/kernel" && sha256sum -c SHA256SUMS)

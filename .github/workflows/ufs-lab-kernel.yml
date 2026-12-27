@@ -21,6 +21,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y bc bison build-essential clang flex git gzip libelf-dev libssl-dev lld llvm
+      - name: Check command policy before Kbuild
+        run: |
+          gcc -Wall -Wextra -Werror -O2 bringup/ufs/test-media-policy.c -o "$RUNNER_TEMP/check-ufs"
+          "$RUNNER_TEMP/check-ufs"
       - name: Link PCI and platform UFS with the dummy USB lab
         run: |
           bash scripts/build-minimal-ack.sh
