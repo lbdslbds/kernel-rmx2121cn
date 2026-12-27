@@ -69,6 +69,8 @@ jobs:
             --out artifacts/ufs-results/report.json
           cd artifacts/ufs-results
           sha256sum packages.txt report.json > SHA256SUMS
+          python3 -B "$GITHUB_WORKSPACE/bringup/ufs/replay_report.py" . --schema 4 \
+            --image "$RUNNER_TEMP/lab/kernel/Image" --test-revision "$GITHUB_SHA"
           jq '.tests[] | {case, guest, trace, backing_unchanged}' report.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

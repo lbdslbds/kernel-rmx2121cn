@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fixture import BS, CASES, LAYOUTS, digest, lun_count, make_unit, prepare
 from qemu_lab import guest_check, OK, RELEASE, trace_evidence
+from replay_report import recount
 from trace_check import verify_trace, verify_guard
 
 
@@ -76,6 +77,24 @@ ufs_exec_scsi_cmd slot 2, lun 0x1, opcode 0x88
 
 
 class Evidence(unittest.TestCase):
+    def test_recount_rejects_changed_summaries_or_evidence(self):
+        console = "RMX_UFS_GUARD init-flag idn=01\nRMX_UFS_GUARD query-denied op=04 idn=03"
+        trace = verify_trace(TRACE)
+        trace["kernel_guard"] = verify_guard(console, 1)
+        proof = trace_evidence(TRACE, console)
+        item = dict(case="intact", evidence=proof, trace=trace)
+        self.assertEqual(recount(item), trace)
+        trace["read_commands"]["0"] += 1
+        with self.assertRaisesRegex(ValueError, "disagree"):
+            recount(item)
+        trace["read_commands"]["0"] -= 1
+        for extra in ("bad", "ufs_exec_scsi_cmd slot 1, lun 0x0, opcode 0x2a",
+                      "ufs_exec_query_cmd slot 1, opcode 0x4", proof["controller"][2]):
+            with self.assertRaises(ValueError):
+                recount(dict(item, evidence=dict(proof,controller=proof["controller"] + [extra])))
+        with self.assertRaises(ValueError):
+            recount(dict(item, evidence=dict(proof,guard=proof["guard"][1:])))
+
     def test_replay_evidence_strips_noise_and_retains_every_command(self):
         console = ("unrelated output\n[5] RMX_UFS_GUARD init-flag idn=01\n"
                    "[5] RMX_UFS_GUARD query-denied op=04 idn=0d\n")
