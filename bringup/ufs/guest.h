@@ -8,7 +8,7 @@
 #define LAB_BLOCK 4096U
 struct part {
     char label[32];
-    unsigned start, blocks;
+    unsigned number, start, blocks;
     char sha[65];
 };
 struct unit {
@@ -122,21 +122,23 @@ static enum guest_case check_ufs(void)
         total_parts += u->parts;
         for (unsigned j = 0; j < u->parts; j++) {
             struct part *p = &u->part[j];
-            CHECK(fscanf(f, "%31s %u %u %64s", p->label, &p->start, &p->blocks, p->sha) == 4);
+            CHECK(fscanf(f, "%31s %u %u %u %64s", p->label, &p->number, &p->start, &p->blocks, p->sha) == 5);
+            CHECK(p->number && p->number <= 128 && (!j || u->part[j-1].number < p->number));
         }
     }
     CHECK(!fclose(f));
     for (int i = 0; i < 600; i++) {
         unsigned ready = 0;
-        for (unsigned j = 0; j < units; j++) {
-            char path[] = "/dev/sda2";
-            path[7] = 'a' + j;
-            if (!access(path, F_OK)) ready++;
-            path[8] = '1';
-            if (!access(path, F_OK)) ready++;
-            path[8] = 0;
+        DIR *nodes = opendir("/sys/class/block");
+        CHECK(nodes);
+        struct dirent *entry;
+        while ((entry = readdir(nodes))) {
+            if (strncmp(entry->d_name, "sd", 2)) continue;
+            char path[320];
+            snprintf(path, sizeof(path), "/dev/%s", entry->d_name);
             if (!access(path, F_OK)) ready++;
         }
+        CHECK(!closedir(nodes));
         if (ready == units + total_parts) break;
         usleep(50000);
     }
@@ -153,9 +155,9 @@ static enum guest_case check_ufs(void)
         check_bytes(dev, u->blocks, u->sha);
         for (unsigned i = 0; i < u->parts; i++) {
             char name[16], event[2048], label[64];
-            snprintf(name, sizeof(name), "sd%c%u", disk, i+1);
             struct part *p = &u->part[i];
-            CHECK(number(name, "partition") == i+1);
+            snprintf(name, sizeof(name), "sd%c%u", disk, p->number);
+            CHECK(number(name, "partition") == p->number);
             CHECK(number(name, "start") == p->start * (LAB_BLOCK / 512));
             attr(name, "uevent", event, sizeof(event));
             snprintf(label, sizeof(label), "\nPARTNAME=%s\n", p->label);
@@ -163,6 +165,7 @@ static enum guest_case check_ufs(void)
             check_bytes(name, p->blocks, p->sha);
             if (u->parts == 1) {
                 CHECK(lun == 2 && !strcmp(p->label, "super"));
+                dprintf(1, "RMX_LP_SUPER %s entry=%u lun=2\n", name, p->number);
                 strcpy(super_dev, name);
             }
         }

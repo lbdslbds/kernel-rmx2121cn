@@ -44,12 +44,13 @@ def marker(name):
             hashlib.shake_256(b"fragmented " + name.encode()).digest(size*MIB + 65536))
 
 
-def make_fs(directory, name, kind, size):
+def make_fs(directory, name, kind, size, shared_helper=None):
     root = directory / name
     root.mkdir(mode=0o755)
     root.chmod(0o755)
     path = root / "probe.bin"
-    path.write_bytes(marker(name))
+    shared = kind == "ext4" and shared_helper is not None
+    path.write_bytes(b"" if shared else marker(name))
     path.chmod(0o444)
     epoch = 1700000000
     for target in (path, root):
@@ -57,20 +58,28 @@ def make_fs(directory, name, kind, size):
     volume = directory / (name + ".raw")
     ident = str(uuid.uuid5(uuid.NAMESPACE_URL, "https://example.invalid/rmx-ufs/" + name))
     if kind == "erofs":
-        subprocess.run(["mkfs.erofs", "-zlz4", "-T", str(epoch), "-U", ident, volume, root], check=True)
+        cluster = ["-C", "16384"] if shared_helper else []
+        subprocess.run(["mkfs.erofs", "-zlz4", *cluster, "-T", str(epoch), "-U", ident, volume, root], check=True)
     elif kind == "ext4":
+        features = ("none,ext_attr,dir_index,filetype,extent,sparse_super,large_file,huge_file,"
+                    "uninit_bg,dir_nlink,extra_isize") if shared else "^has_journal"
         subprocess.run(["mke2fs", "-q", "-F", "-t", "ext4", "-b", "4096", "-m", "0", "-N", "128",
-                        "-O", "^has_journal", "-U", ident, "-E", "lazy_itable_init=0,hash_seed=" + ident,
+                        "-O", features, "-U", ident, "-E", "lazy_itable_init=0,hash_seed=" + ident,
                         "-d", root, volume, str(size // PAGE)],
                        env=dict(os.environ, E2FSPROGS_FAKE_TIME=str(epoch)), check=True)
     else:
         raise ValueError("unexpected synthetic filesystem")
     data = volume.read_bytes()
+    if shared:
+        require(len(data) == 8*MIB, "unexpected ext4 size")
+        data = subprocess.check_output([shared_helper], input=data+marker(name),
+                                       env=dict(os.environ, E2FSPROGS_FAKE_TIME=str(epoch)))
+        require(len(data) == size, "unexpected shared volume size")
     require(size - MIB < len(data) <= size, "filesystem should span the final extent")
     return data.ljust(size, b"\0")
 
 
-def make_super(tmp):
+def make_super(tmp, shared_helper=None):
     directory = Path(tmp) / "fs"
     directory.mkdir(mode=0o700)
     block = bytearray(SIZE)
@@ -80,7 +89,7 @@ def make_super(tmp):
     evidence = []
     for name, kind, length, starts in PARTS:
         step = length * MIB
-        image = make_fs(directory, name, kind, step * len(starts))
+        image = make_fs(directory, name, kind, step * len(starts), shared_helper)
         for i, sector in enumerate(starts):
             block[sector*MIB:sector*MIB+step] = image[i*step:(i+1)*step]
         image_hash = checksum(image).hex()
@@ -95,4 +104,17 @@ def make_super(tmp):
                             for e in part["extents"])
             require(part["name"] == item["name"] and part["signature"] == item["filesystem"] and
                     checksum(data).hex() == item["image_sha256"], "LP mapping mismatch")
+            kind = item["filesystem"]
+            header = part[kind]
+            item["header"] = header
+            if kind == "erofs":
+                require(header["checksum_verified"], "missing EROFS checksum")
+                if shared_helper:
+                    require(header["compression_mask"] == 1 and not header["extra_devices"],
+                            "expected LZ4 compression configuration")
+            elif kind == "ext4":
+                require(not header["has_journal"] and not header["needs_recovery"] and
+                        header["shared_blocks"] == bool(shared_helper), "unexpected ext4 flags")
+                if shared_helper:
+                    item["shared_file_blocks_verified"] = [0, 7]
     return block, ("\n".join(expected) + "\n").encode("ascii"), dict(metadata_sha256=expected[0], volumes=evidence)

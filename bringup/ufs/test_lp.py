@@ -1,10 +1,11 @@
+import binascii
 import io
 import struct
 import unittest
 
-from fixture import LP_CASE, BS, make_unit
+from fixture import LP_CASE, LP_INDEX, BS, make_unit
 from lp_fixture import META_BYTES, MIB, PARTS, PAGE, SIZE, SLOT, metadata
-from lp_layout import checksum, first_stage, inspect, parse_slot
+from lp_layout import checksum, crc32c, filesystem_header, first_stage, inspect, parse_slot
 from qemu_lab import verify_mappings
 
 
@@ -63,6 +64,44 @@ class LogicalPartitions(unittest.TestCase):
         self.assertEqual(make_unit(0, LP_CASE)[1]["partitions"], [])
         with self.assertRaises(ValueError):
             make_unit(2, LP_CASE)
+
+    def test_super_at_sparse_gpt_indices(self):
+        payload = metadata().ljust(SIZE, b"\0")
+        self.assertEqual(list(LP_INDEX.values()), [1, 64, 128])
+        for case, number in LP_INDEX.items():
+            disk, unit = make_unit(2, case, payload)
+            self.assertEqual(unit["partitions"][0]["number"], number)
+            table = disk[2*BS:6*BS]
+            self.assertEqual(table, disk[-5*BS:-BS])
+            self.assertEqual(struct.unpack_from("<I", disk, BS+88)[0], binascii.crc32(table))
+            self.assertEqual([i+1 for i in range(128) if any(table[i*128:(i+1)*128])], [number])
+            self.assertEqual(table[(number-1)*128+56:number*128].decode("utf-16le").rstrip("\0"), "super")
+            self.assertEqual(disk[256*BS:256*BS+SIZE], payload)
+
+    def test_superblock_bounds_and_checksums(self):
+        self.assertEqual(crc32c(b"123456789") ^ 0xffffffff, 0xe3069283)
+        erofs = bytearray(3072)
+        struct.pack_into("<IIIB", erofs, 0, 0xe0f5e1e2, 0, 1, 12)
+        struct.pack_into("<I", erofs, 36, 2)
+        struct.pack_into("<IHH", erofs, 80, 3, 1, 0)
+        struct.pack_into("<I", erofs, 4, crc32c(erofs))
+        ext4 = bytearray(3072)
+        struct.pack_into("<I", ext4, 4, 2)
+        struct.pack_into("<I", ext4, 24, 2)
+        ext4[56:58] = b"\x53\xef"
+        struct.pack_into("<I", ext4, 100, 0x4400)
+        ext4[373] = 1
+        struct.pack_into("<I", ext4, 1020, crc32c(ext4[:1020]))
+        self.assertTrue(filesystem_header(ext4, 8192)["ext4"]["shared_blocks"])
+        self.assertEqual(filesystem_header(erofs, 8192)["erofs"]["compression_mask"], 1)
+        for blob, fs in ((erofs, "erofs"), (ext4, "ext4")):
+            self.assertTrue(filesystem_header(blob, 8192)[fs]["checksum_verified"])
+            with self.assertRaisesRegex(ValueError, "outside logical"):
+                filesystem_header(blob, 4096)
+            blob[999] ^= 1
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                filesystem_header(blob, 8192)
+        self.assertEqual(filesystem_header(bytes(3072), 4096), {"signature": "unrecognized"})
 
     def test_corrupt_geometry_headers_and_tables(self):
         for off in (PAGE, 2*PAGE + 8, *(3*PAGE + i*SLOT + delta for i in range(4) for delta in (0, 12, 109, 128))):

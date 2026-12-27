@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 
-from fixture import CASES, FORCE_GPT, LP_CASE, digest, expected_text, prepare
+from fixture import CASES, FORCE_GPT, LP_CASE, LP_INDEX, digest, expected_text, prepare
 from lp_fixture import make_super
 from trace_check import verify_trace, verify_guard
 
@@ -83,9 +83,14 @@ def guest_check(log, units):
         if len(info["partitions"]) != int(parts):
             raise ValueError("unexpected GPT recovery")
         wanted[dev] = info["sha256"]
-        for index, p in enumerate(info["partitions"], 1):
-            wanted[dev + str(index)] = p["sha256"]
-    hashes = re.findall(r"^RMX_UFS_HASH (sd[abc][12]?) ([a-f0-9]{64})$", log, re.M)
+        for p in info["partitions"]:
+            if type(p["number"]) is not int or not 1 <= p["number"] <= 128:
+                raise ValueError("invalid GPT index")
+            node = dev + str(p["number"])
+            if node in wanted:
+                raise ValueError("duplicate GPT index")
+            wanted[node] = p["sha256"]
+    hashes = re.findall(r"^RMX_UFS_HASH (sd[abc][0-9]*) ([a-f0-9]{64})$", log, re.M)
     if len(hashes) != len(wanted) or dict(hashes) != wanted or f"RMX_UFS_OK devices={len(wanted)} ro=1\n" not in log:
         raise ValueError("missing read-only evidence or mismatched content")
     reply = "RMX_UFS_ADB_BEGIN\n2000\n" + RELEASE + "\n"
@@ -102,7 +107,8 @@ def run_case(case, kernel, tools, thread="multi"):
     with tempfile.TemporaryDirectory(prefix="ufs-lab-") as tmp_name:
         tmp = Path(tmp_name)
         media = tmp / "media"
-        payload, lp_expected, lp = make_super(tmp) if case == LP_CASE else (None, None, None)
+        helper = tools / "shared-ext4" if case in LP_INDEX and case != LP_CASE else None
+        payload, lp_expected, lp = make_super(tmp, helper) if case in LP_INDEX else (None, None, None)
         units = prepare(media, case, payload)
         rd = ramdisk(tmp, tools, units, lp_expected)
         trace = tmp / "trace"
@@ -149,6 +155,11 @@ def run_case(case, kernel, tools, thread="multi"):
                 print("\n".join(events_text.splitlines()[-5:]))
         proof = guest_check(console, units)
         if lp:
+            number = LP_INDEX[case]
+            disk = next(d for d, lun in proof["lun_by_disk"].items() if lun == 2)
+            if console.count(f"RMX_LP_SUPER {disk}{number} entry={number} lun=2\n") != 1:
+                raise ValueError("missing or incorrect sparse GPT evidence")
+            lp["gpt_entry"] = number
             verify_mappings(console, lp)
             lp.update(guest_mapping_source="verified super metadata", both_mounted_read_only=True,
                       uid2000_file_hashes_verified=True, uid2000_raw_access_denied=True,
@@ -207,7 +218,7 @@ def main():
     # The previously observed dummy UDC completion failure followed disk reads.
     # Keep the original two-vCPU multithreaded path, repeat fresh guest boots,
     # and run controls with the same guest CPUs on a single TCG thread.
-    tests = [run_case(case, args.kernel, args.tools) for case in (LP_CASE, *CASES)]
+    tests = [run_case(case, args.kernel, args.tools) for case in (*LP_INDEX, *CASES)]
     repeats = []
     for thread, rounds in (("multi", 4), ("single", 1)):
         for index in range(rounds):
@@ -218,7 +229,7 @@ def main():
                                     trace=item["trace"], backing_unchanged=item["backing_unchanged"],
                                     authenticated=item["guest"]["authenticated"],
                                     logical_partitions_checked="logical_partitions" in item["guest"]))
-    report = dict(passed=True, kernel_sha256=image_hash, kernel_revision=args.revision,
+    report = dict(passed=True, schema=2, kernel_sha256=image_hash, kernel_revision=args.revision,
                   source_commit=ACK, kernel_release=RELEASE, qemu=version,
                   test_revision=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
                   init_sha256=digest((args.tools / "init").read_bytes()), synthetic_only=True,

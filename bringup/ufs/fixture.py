@@ -13,6 +13,9 @@ CASES = ("intact", "primary-damaged", "backup-recovery", "alternate-damaged",
          "both-damaged", "third-lun-gpt")
 FORCE_GPT = {"backup-recovery", "both-damaged"}
 LP_CASE = "logical-super"
+# Exercise a normal entry, a sparse table beyond the initial SCSI minors
+# and the very last entry of both 128-entry copies.
+LP_INDEX = {LP_CASE: 1, "high-super": 64, "last-super": ENTRIES}
 LAYOUTS = (
     (2048, (("boot-lab", 256, 256), ("system-lab", 768, 1024))),
     (3072, (("metadata-lab", 256, 512), ("scratch-lab", 1024, 1536))),
@@ -30,9 +33,9 @@ def guid(name):
 
 
 def lun_count(case):
-    if case not in (*CASES, LP_CASE):
+    if case not in (*CASES, *LP_INDEX):
         raise ValueError("unknown media test")
-    return 3 if case in ("third-lun-gpt", LP_CASE) else 2
+    return 3 if case in ("third-lun-gpt", *LP_INDEX) else 2
 
 
 def make_unit(lun, case, super_data=None):
@@ -44,7 +47,7 @@ def make_unit(lun, case, super_data=None):
         empty[BS:2*BS] = hashlib.shake_256(f"raw-lun-{lun}".encode()).digest(BS)
         return empty, dict(lun=lun, blocks=1024, sha256=digest(empty), partitions=[])
     blocks, parts = LAYOUTS[lun if lun < 2 else 1]
-    if case == LP_CASE:
+    if case in LP_INDEX:
         if super_data is None or len(super_data) != 16 * 1024 * 1024:
             raise ValueError("missing synthetic super")
         blocks, parts = 4608, (("super", 256, 4096),)
@@ -55,11 +58,12 @@ def make_unit(lun, case, super_data=None):
     table = bytearray(ENTRIES * ENTRY)
     expected = []
     for i, (name, start, length) in enumerate(parts):
-        struct.pack_into("<16s16sQQQ72s", table, i * ENTRY, BASIC, guid(name), start, start + length - 1,
+        number = LP_INDEX.get(case, i + 1)
+        struct.pack_into("<16s16sQQQ72s", table, (number - 1) * ENTRY, BASIC, guid(name), start, start + length - 1,
                          0, name.encode("utf-16le"))
-        data = super_data if case == LP_CASE else hashlib.shake_256(b"ARM64-UFS-test-" + name.encode()).digest(length * BS)
+        data = super_data if case in LP_INDEX else hashlib.shake_256(b"ARM64-UFS-test-" + name.encode()).digest(length * BS)
         disk[start * BS:(start + length) * BS] = data
-        expected.append(dict(name=name, first_lba=start, blocks=length, sha256=digest(data)))
+        expected.append(dict(name=name, number=number, first_lba=start, blocks=length, sha256=digest(data)))
     end = blocks - 1
     for here, other, entries in ((1, end, 2), (end, 1, end - TABLE_BLOCKS)):
         disk[entries * BS:(entries + TABLE_BLOCKS) * BS] = table
@@ -97,5 +101,5 @@ def expected_text(units):
     for u in units:
         lines.append(f"{u['lun']} {u['blocks']} {u['sha256']} {len(u['partitions'])}")
         for p in u["partitions"]:
-            lines.append(f"{p['name']} {p['first_lba']} {p['blocks']} {p['sha256']}")
+            lines.append(f"{p['name']} {p['number']} {p['first_lba']} {p['blocks']} {p['sha256']}")
     return ("\n".join(lines) + "\n").encode("ascii")

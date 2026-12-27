@@ -119,6 +119,52 @@ def filesystem_signature(data):
     return "unrecognized"
 
 
+def crc32c(data, seed=0xffffffff):
+    """Linux CRC32C convention without the final complement."""
+    crc = seed
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ (0x82f63b78 if crc & 1 else 0)
+    return crc
+
+
+def filesystem_header(sb, size):
+    """Inspect only bytes 1024..4095 of a 4 KiB-aligned mapping."""
+    require(len(sb) == PAGE - 1024, "short filesystem header")
+    kind = filesystem_signature(sb)
+    if kind == "unrecognized":
+        return {"signature": kind}
+    fields = dict(block_bits=12, checksum_verified=False)
+    if kind == "erofs":
+        expected, compat = struct.unpack_from("<II", sb, 4)
+        require(sb[12] == 12 and 128 + sb[13]*16 <= len(sb), "unsupported EROFS block or header size")
+        blocks = struct.unpack_from("<I", sb, 36)[0]
+        features, algs, extra = struct.unpack_from("<IHH", sb, 80)
+        if features & 0x80:
+            blocks |= struct.unpack_from("<H", sb, 14)[0] << 32
+        if compat & 1:
+            require(crc32c(sb[:4] + bytes(4) + sb[8:]) == expected, "EROFS superblock checksum")
+            fields["checksum_verified"] = True
+        fields.update(compat=compat, incompat=features, extra_devices=extra if features & 8 else 0,
+                      compression_mask=algs if features & 2 else None)
+    else:
+        require(struct.unpack_from("<I", sb, 24)[0] == 2, "unsupported ext4 block size")
+        blocks = struct.unpack_from("<I", sb, 4)[0]
+        compat, incompat, ro = struct.unpack_from("<III", sb, 92)
+        if incompat & 0x80:
+            blocks |= struct.unpack_from("<I", sb, 336)[0] << 32
+        if ro & 0x400:
+            require(sb[373] == 1 and crc32c(sb[:1020]) == struct.unpack_from("<I", sb, 1020)[0],
+                    "ext4 superblock checksum")
+            fields["checksum_verified"] = True
+        fields.update(compat=compat, incompat=incompat, ro_compat=ro, shared_blocks=bool(ro & 0x4000),
+                      has_journal=bool(compat & 4), needs_recovery=bool(incompat & 4))
+    require(0 < blocks * PAGE <= size, "filesystem outside logical partition")
+    fields["blocks"] = blocks
+    return {"signature": kind, kind: fields}
+
+
 def inspect(stream, device_size, include_signatures=False):
     """Strict audit of both copies in every slot, without selecting an active slot."""
     a, b = (read_raw(stream, loc, PAGE) for loc in (PAGE, 2*PAGE))
@@ -134,12 +180,8 @@ def inspect(stream, device_size, include_signatures=False):
         if include_signatures:
             for part in primary["partitions"]:
                 offset = part["extents"][0]["physical_sector"] * SECTOR
-                sb = read_raw(stream, offset + 1024, 88)
-                part["signature"] = filesystem_signature(sb)
-                if part["signature"] == "erofs":
-                    features, algs, extra = struct.unpack_from("<IHH", sb, 80)
-                    part["erofs"] = dict(block_bits=sb[12], extra_devices=extra,
-                                         compression_mask=algs if features & 2 else None)
+                sb = read_raw(stream, offset + 1024, PAGE - 1024)
+                part.update(filesystem_header(sb, part["size"]))
         inventory.append(primary)
     return dict(block_size=block, metadata_bytes=end, copies_verified=True, slots=inventory)
 
@@ -179,12 +221,23 @@ def audit_path(path, fstabs=()):
             s["first_stage"] = [first_stage(f.read_text(encoding="utf-8").splitlines(), s["partitions"])
                                 for f in fstabs]
         erofs = [p["erofs"] for p in s["partitions"] if "erofs" in p]
+        ext4 = [p["ext4"] for p in s["partitions"] if "ext4" in p]
+        s["bounded_filesystem_headers"] = len(erofs) + len(ext4)
         if erofs:
             s["erofs"] = dict(block_bits=sorted({e["block_bits"] for e in erofs}),
+                              checksums_verified=sum(e["checksum_verified"] for e in erofs),
+                              incompatible_feature_masks=sorted({e["incompat"] for e in erofs}),
                               extra_devices=sum(e["extra_devices"] for e in erofs),
                               legacy_layouts=sum(e["compression_mask"] is None for e in erofs),
                               compression_masks=sorted({e["compression_mask"] for e in erofs
                                                         if e["compression_mask"] is not None}))
+        if ext4:
+            s["ext4"] = dict(block_bits=sorted({e["block_bits"] for e in ext4}),
+                             checksums_verified=sum(e["checksum_verified"] for e in ext4),
+                             shared_blocks=sum(e["shared_blocks"] for e in ext4),
+                             journals=sum(e["has_journal"] for e in ext4),
+                             needs_recovery=sum(e["needs_recovery"] for e in ext4),
+                             feature_masks=sorted({(e["compat"], e["incompat"], e["ro_compat"]) for e in ext4}))
         s["signatures"] = dict(Counter(p["signature"] for p in s["partitions"]))
         s["max_extents_per_partition"] = max(len(p["extents"]) for p in s["partitions"])
         s["partition_count"] = len(s.pop("partitions"))

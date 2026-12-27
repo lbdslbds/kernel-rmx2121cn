@@ -48,9 +48,10 @@ jobs:
       - name: Build isolated guest host and unchanged diagnostic PID 1
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y busybox-static gcc libc6-dev libssl-dev openssl qemu-system-arm erofs-utils e2fsprogs
+          sudo apt-get install --no-install-recommends -y busybox-static gcc libc6-dev libssl-dev openssl qemu-system-arm erofs-utils e2fsprogs libext2fs-dev
           mkdir -p artifacts/ufs-results "$RUNNER_TEMP/tools"
-          dpkg-query -W busybox-static libssl-dev qemu-system-arm erofs-utils e2fsprogs > artifacts/ufs-results/packages.txt
+          dpkg-query -W busybox-static libssl-dev qemu-system-arm erofs-utils e2fsprogs libext2fs-dev > artifacts/ufs-results/packages.txt
+          gcc -O2 -Wall -Wextra -Werror bringup/ufs/shared-ext4.c -lext2fs -o "$RUNNER_TEMP/tools/shared-ext4"
           cd bringup/usb-gadget
           out="$RUNNER_TEMP/tools"
           gcc -O2 -Wall -Wextra -static -s phone-init.c diag-adb.c -lcrypto -pthread -ldl -o "$out/init"

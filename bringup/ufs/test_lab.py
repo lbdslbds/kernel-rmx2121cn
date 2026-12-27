@@ -112,6 +112,19 @@ class Evidence(unittest.TestCase):
             with self.assertRaises(ValueError):
                 guest_check(log.replace(source, invalid), units)
 
+    def test_sparse_partition_must_not_be_renumbered(self):
+        units = [dict(sha256=c * 64, partitions=[]) for c in ("a", "b", "c")]
+        units[2]["partitions"].append(dict(number=128, sha256="d"*64))
+        log = "".join(f"RMX_UFS_DISK sd{d} lun={n} parts={int(n==2)}\nRMX_UFS_HASH sd{d} {h*64}\n"
+                      for d, n, h in (("a", 0, "a"), ("b", 2, "c"), ("c", 1, "b")))
+        log += (f"RMX_UFS_HASH sdb128 {'d'*64}\nRMX_UFS_OK devices=4 ro=1\nRMX_UFS_ADB_BEGIN\n"
+                f"2000\n{RELEASE}\nsda:ro:denied\nsdb:ro:denied\nsdb128:ro:denied\n"
+                f"sdc:ro:denied\nUFS_DONE\n{OK.decode()}\n")
+        self.assertEqual(guest_check(log, units)["lun_by_disk"]["sdb"], 2)
+        for bad in ("sdb1", "sdb0128", "sdc128", "sdb129"):
+            with self.assertRaises(ValueError):
+                guest_check(log.replace("sdb128", bad), units)
+
 
 if __name__ == "__main__":
     unittest.main()
