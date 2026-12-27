@@ -17,6 +17,39 @@ INPUTS = (SETUP, SETUP.with_name("rmx2121-layout.h"), SETUP.with_name("rmx2121-l
 LOG = "RMX618_LAYOUT: rejected handoff with status %d\\n"
 
 
+def add_host_observation(source):
+    """Wire read-only HCI into exact copies of the earlier handoff observer."""
+    folder = source / SETUP.parent
+    fdt = folder / "rmx2121-ufs-handoff-fdt.h"
+    readout = folder / "rmx2121-ufs-handoff-readout.h"
+    if (sha256(fdt.read_bytes()).hexdigest() != "3f18acdd877d1b616feb71eb7304b729824a888516101917f826d4d3ffc50b70" or
+            sha256(readout.read_bytes()).hexdigest() != "242113986ddd442d7267bb8a6c26a54a9dd32b65070a47ea20c9aba705f9b62e"):
+        raise ValueError("unexpected observer input")
+    tree = fdt.read_text()
+    guard = "if (host < 0 || phy < 0 || !rmx_match_usb_power_nodes(fdt))"
+    checked = """int ap = fdt_path_offset(fdt, "/apmixed@1000c000");
+	const fdt64_t pll_reg[] = {cpu_to_fdt64(0x1000c000), cpu_to_fdt64(0xe00)};
+	const char pll_compat[] = "mediatek,apmixed\\0syscon";
+
+	if (ap < 0 || fdt_getprop(fdt, ap, "status", NULL) ||
+	    !rmx_property_matches(fdt, ap, "reg", pll_reg, sizeof(pll_reg)) ||
+	    !rmx_property_matches(fdt, ap, "compatible", pll_compat, sizeof(pll_compat)))
+		return false;
+
+	"""
+    payload = readout.read_text()
+    policy = '#include "rmx2121-ufs-handoff-policy.h"'
+    anchor = "rmx_ufs_boot = rmx_ufs_collect(rmx_ufs_fdt_ok, rmx_mtu3_allowed, chip, &io);"
+    if tree.count(guard) != 1 or payload.count(policy) != 1 or payload.count(anchor) != 1:
+        raise ValueError("unexpected observer hook count")
+    fdt.write_text(tree.replace(guard, checked + guard), encoding="utf-8", newline="\n")
+    payload = payload.replace("Never map UFSHCI, the M-PHY or any storage medium.",
+                              "Guarded HCI status only. Do not touch the M-PHY or media.")
+    payload = payload.replace(policy, policy + '\n#include "rmx2121-ufs-host-readout.h"')
+    payload = payload.replace(anchor, anchor + "\n\trmx_hci_snapshot(base, &rmx_ufs_boot);")
+    readout.write_text(payload, encoding="utf-8", newline="\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("qemu", "phone", "phone-usb-probe"), required=True)
@@ -30,6 +63,9 @@ def main():
     mirror = os.environ.get("RMX_MIRROR_CONSOLE", "0") == "1"
     device = os.environ.get("RMX_USB_DEVICE", "0") == "1"
     observe = os.environ.get("RMX_UFS_OBSERVE", "0") == "1"
+    hci = os.environ.get("RMX_UFS_HCI_OBSERVE", "0") == "1"
+    if hci and not observe:
+        raise ValueError("HCI status requires the clock and regulator observer")
     if observe and not device:
         raise ValueError("UFS observation requires the existing USB diagnostic handoff")
     if device and (args.mode != "phone-usb-probe" or not mirror):
@@ -55,6 +91,9 @@ def main():
         if observe:
             handoff = {SETUP.with_name("rmx2121-ufs-" + name): HERE.parent / "ufs" / name
                        for name in ("handoff-fdt.h", "handoff-readout.h", "handoff-policy.h")}
+            if hci:
+                handoff.update({SETUP.with_name("rmx2121-ufs-" + name): HERE.parent / "ufs" / name
+                                for name in ("host-readout.h", "host-policy.h")})
             inputs += tuple(handoff)
 
     def git(*command):
@@ -99,6 +138,8 @@ def main():
                         raise ValueError("Unexpected handoff source")
                     shutil.copyfile(original_header, source / dest)
                 new = "#define RMX_UFS_OBSERVE 1\n" + new
+                if hci:
+                    add_host_observation(source)
         setup = """	if (dt_virt) {
 		int error = rmx_prepare_boot_fdt(dt_virt, dt_phys);
 
@@ -142,7 +183,9 @@ def main():
     if device:
         report["usb_device_only"] = True
     if observe:
-        report["ufs_prerequisite_snapshot_only"] = True
+        report["ufs_prerequisite_snapshot_only"] = not hci
+        if hci:
+            report["ufs_host_register_snapshot_only"] = True
     if args.verify_only:
         if json.loads(target.read_bytes()) != report:
             raise ValueError("measured layout source changed during construction")

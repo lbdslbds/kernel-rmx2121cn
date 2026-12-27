@@ -23,7 +23,9 @@ sources=("$(dirname "$0")/check-phone-fdt.c"
 cc -O2 "${flags[@]}" -I"$tmp" -I"$lib" "${sources[@]}" -o "$tmp/check"
 "$tmp/check" --self-test
 if [[ "${RMX_UFS_OBSERVE:-0}" == 1 ]]; then
-  python3 -B "$(dirname "$0")/../ufs/check_handoff.py" --checker "$tmp/check" --synthetic
+  extra=()
+  if [[ "${RMX_UFS_HCI_OBSERVE:-0}" == 1 ]]; then extra+=(--hci); fi
+  python3 -B "$(dirname "$0")/../ufs/check_handoff.py" --checker "$tmp/check" --synthetic "${extra[@]}"
 fi
 x86_64-w64-mingw32-gcc -O2 -static "${flags[@]}" -I"$tmp" -I"$lib" \
   "${sources[@]}" -o "$out/check-phone-fdt.exe"

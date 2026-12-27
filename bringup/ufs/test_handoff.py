@@ -1,7 +1,7 @@
 import binascii
 import unittest
 
-from check_handoff import expected_for, synthetic, HOST, PHY, TOP, VCC, cells
+from check_handoff import expected_for, synthetic, HOST, PHY, TOP, VCC, APMIXED, cells
 from decode_handoff import decode
 
 
@@ -11,6 +11,19 @@ def record(state=6, gates=0x10000820, mux=0x85, rails=9):
 
 
 class Handoff(unittest.TestCase):
+    def test_pll_resource(self):
+        tree = synthetic(hci=True)
+        self.assertEqual(expected_for(tree, hci=True), tree)
+        self.assertEqual(expected_for(tree), synthetic())
+        with self.assertRaises(ValueError):
+            expected_for(synthetic(), hci=True)
+        for key, value in (("status", b"disabled\0"), ("reg", cells(0, 0x1000c000, 0, 0x1000)),
+                           ("compatible", b"syscon\0")):
+            bad = synthetic(hci=True)
+            bad[APMIXED][key] = value
+            with self.assertRaises(ValueError):
+                expected_for(bad, hci=True)
+
     def test_record(self):
         data = decode(record() + b"\r\n")
         self.assertEqual(data["ufs_parent"], "mainpll_d5_d2")

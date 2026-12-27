@@ -15,6 +15,7 @@ from fdt import dts, read_fdt
 HOST = "/ufshci@11270000"
 PHY = "/ufs_mphy@11fa0000"
 TOP = "/topckgen@10000000"
+APMIXED = "/apmixed@1000c000"
 INFRA = "/infracfg_ao@10001000"
 WRAP = "/pwrap@10026000"
 PMIC = WRAP + "/mt6359-pmic"
@@ -24,7 +25,8 @@ CLOCKS = ("ufs-clk", "ufs-unipro-clk", "ufs-mp-clk", "ufs-crypto-clk", "ufs-vend
           "ufs-vendor-crypto-normal-parent-clk", "ufs-vendor-crypto-perf-parent-clk")
 ABSENT = {HOST: ("status", "interrupt-parent", "interrupts-extended", "phys", "iommus", "power-domains",
                  "resets", "vccq-supply", "vccq2-supply"),
-          PHY: ("status", "#phy-cells", "clocks"), TOP: ("status",), INFRA: ("status",), VCC: ("status",)}
+          PHY: ("status", "#phy-cells", "clocks"), TOP: ("status",), INFRA: ("status",), VCC: ("status",),
+          APMIXED: ("status",)}
 
 
 def cells(*args):
@@ -35,9 +37,9 @@ def strings(*args):
     return ("\0".join(args) + "\0").encode("ascii")
 
 
-def synthetic(infra=71, top=101, vcc=39):
+def synthetic(infra=71, top=101, vcc=39, *, hci=False):
     # A miniature public OEM binding fixture with arbitrary phandle numbers.
-    return {
+    tree = {
         "/": {"#address-cells": cells(2), "#size-cells": cells(2)},
         INFRA: {"compatible": strings("mediatek,infracfg_ao", "syscon"), "reg": cells(0, 0x10001000, 0, 4096),
                 "#clock-cells": cells(1), "phandle": cells(infra)},
@@ -54,17 +56,22 @@ def synthetic(infra=71, top=101, vcc=39):
                "clocks": cells(infra, 80, infra, 63, infra, 65, infra, 81, top, 50, top, 106, top, 76)},
         PHY: {"compatible": strings("mediatek,ufs_mphy"), "reg": cells(0, 0x11fa0000, 0, 0xc000)},
     }
+    if hci:
+        tree[APMIXED] = {"compatible": strings("mediatek,apmixed", "syscon"), "reg": cells(0, 0x1000c000, 0, 0xe00)}
+    return tree
 
 
-def expected_for(tree):
+def expected_for(tree, *, hci=False):
     handles = [struct.unpack(">I", tree[p]["phandle"])[0] for p in (INFRA, TOP, VCC)]
     if len(set(handles)) != 3 or not all(0 < h < 0xffffffff for h in handles):
         raise ValueError("bad provider phandle")
     for h in handles:
         if sum(n.get("phandle") == cells(h) for n in tree.values()) != 1:
             raise ValueError("ambiguous provider phandle")
-    expected = synthetic(*handles)
+    expected = synthetic(*handles, hci=hci)
     for path, props in expected.items():
+        if path not in tree:
+            raise ValueError(f"missing {path}")
         for prop, value in props.items():
             if tree[path].get(prop) != value:
                 raise ValueError(f"unexpected {path} {prop}")
@@ -120,9 +127,9 @@ def corruptions(blob, expected):
                 yield f"{path} {name} {off}", mutation(blob, path, name, value, off)
 
 
-def exercise(checker, tree_path, tmp, virtual, previous=None):
+def exercise(checker, tree_path, tmp, virtual, previous=None, *, hci=False):
     tree, reservations = read_fdt(tree_path)
-    expected = expected_for(tree)
+    expected = expected_for(tree, hci=hci)
     raw = tree_path.read_bytes()
     check = str(checker.resolve())
 
@@ -155,8 +162,10 @@ def exercise(checker, tree_path, tmp, virtual, previous=None):
     else:
         conflicts = 0
         for path, keys in ABSENT.items():
+            if path not in expected:
+                continue
             for key in keys:
-                nodes = synthetic()
+                nodes = synthetic(hci=hci)
                 nodes[path][key] = cells(1)
                 compile_fixture(nodes, bad)
                 run(bad, 7, f"unexpected {path} {key}")
@@ -173,6 +182,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checker", type=Path, required=True)
     parser.add_argument("--baseline-checker", type=Path)
+    parser.add_argument("--hci", action="store_true", help="also require the MT6885 APMIXEDSYS resource")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--dtb", type=Path)
     group.add_argument("--synthetic", action="store_true")
@@ -182,8 +192,8 @@ def main():
         dtb = args.dtb
         if args.synthetic:
             dtb = tmp / "fixture.dtb"
-            compile_fixture(synthetic(), dtb)
-        print(json.dumps(exercise(args.checker, dtb, tmp, args.synthetic, args.baseline_checker)))
+            compile_fixture(synthetic(hci=args.hci), dtb)
+        print(json.dumps(exercise(args.checker, dtb, tmp, args.synthetic, args.baseline_checker, hci=args.hci)))
 
 
 if __name__ == "__main__":
