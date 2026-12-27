@@ -104,9 +104,11 @@ def main():
                                                   "CONFIG_PHY_MTK_UFS", "CONFIG_SCSI_UFS_MEDIATEK"])
             required = ("BLOCK", "SCSI", "SCSI_DMA", "BLK_DEV_SD", "EFI_PARTITION", "SCSI_UFSHCD",
                         "SCSI_UFSHCD_PCI", "SCSI_UFSHCD_PLATFORM", "SCSI_UFS_MEDIATEK", "PHY_MTK_UFS",
-                        "PCI", "PCI_HOST_GENERIC", "PCI_MSI", "DEVTMPFS", "ZONE_DMA", "ZONE_DMA32")
+                        "PCI", "PCI_HOST_GENERIC", "PCI_MSI", "DEVTMPFS", "ZONE_DMA", "ZONE_DMA32",
+                        "BLK_DEV_DM", "EROFS_FS", "EROFS_FS_ZIP", "EXT4_FS")
             forbidden = ("SCSI_UFS_BSG", "BLK_DEV_BSG", "CHR_DEV_SG", "SCSI_UFS_CRYPTO", "MMC",
-                         "DEVMEM", "NET", "USB_STORAGE", "WATCHDOG", "MODULES")
+                         "DEVMEM", "NET", "USB_STORAGE", "WATCHDOG", "MODULES", "BLK_DEV_MD",
+                         "DM_INIT", "DM_CRYPT", "DM_SNAPSHOT", "DM_VERITY")
             if (not args.usb_gadget_lab or args.usb_device or
                     any(actual.get("CONFIG_" + n) != "y" for n in required) or
                     any(actual.get("CONFIG_" + n, "n") != "n" for n in forbidden)):

@@ -30,7 +30,8 @@ jobs:
           bash scripts/build-minimal-ack.sh
           cd artifacts/minimal-ack-ufs-lab/kernel
           sha256sum -c SHA256SUMS
-          for symbol in ufshcd_pci_probe ufshcd_init ufs_mtk_probe ufs_mtk_phy_probe sd_probe mtu3_probe mtk_tphy_probe; do
+          for symbol in ufshcd_pci_probe ufshcd_init ufs_mtk_probe ufs_mtk_phy_probe sd_probe mtu3_probe mtk_tphy_probe \
+                        dm_ctl_ioctl linear_ctr erofs_fs_type ext4_fs_type; do
             grep -w "$symbol" System.map
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
