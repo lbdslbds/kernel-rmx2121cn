@@ -11,7 +11,8 @@ import sys
 import tempfile
 import time
 
-from fixture import CASES, FORCE_GPT, digest, expected_text, prepare
+from fixture import CASES, FORCE_GPT, LP_CASE, digest, expected_text, prepare
+from lp_fixture import make_super
 from trace_check import verify_trace, verify_guard
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "minimal-initramfs"))
@@ -44,7 +45,7 @@ def kernel_check(directory, revision):
     return digest(image)
 
 
-def ramdisk(tmp, tools, units):
+def ramdisk(tmp, tools, units, lp_expected=None):
     # Generated only in a disposable runner directory. Never archive the keys or initramfs.
     key = tmp / "test-only.pem"
     subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-out", key,
@@ -56,8 +57,10 @@ def ramdisk(tmp, tools, units):
         ("host.pem", 0o400, pub), ("test-only.pem", 0o400, key.read_bytes()),
         ("expected", 0o400, expected_text(units)), ("launch", 0o700, (tools / "host").read_bytes()),
         ("bin/busybox", 0o755, (tools / "busybox").read_bytes())))
+    if lp_expected:
+        entries.append(("lp-expected", stat.S_IFREG | 0o400, lp_expected, 0, 0))
     entries.extend(("bin/" + app, stat.S_IFLNK | 0o777, b"busybox", 0, 0)
-                   for app in ("sh", "id", "uname", "cat"))
+                   for app in ("sh", "id", "uname", "cat", "sha256sum"))
     archive = make_newc(entries)
     inspect_newc(archive, entries)
     name = tmp / "guest.gz"
@@ -69,7 +72,7 @@ def guest_check(log, units):
     if "RMX_TEST_FAIL" in log or OK.decode() not in log or any(token in log for token in (
             "Kernel panic", "BUG:", "Oops:", "WARNING: CPU:", "I/O error, dev", "Call trace:")):
         raise ValueError("guest failure, kernel warning or incomplete transport")
-    disks = re.findall(r"^RMX_UFS_DISK (sd[abc]) lun=([012]) parts=([02])$", log, re.M)
+    disks = re.findall(r"^RMX_UFS_DISK (sd[abc]) lun=([012]) parts=([012])$", log, re.M)
     names = {"sd" + c for c in "abc"[:len(units)]}
     if (len(disks) != len(units) or {d[0] for d in disks} != names or
             {int(d[1]) for d in disks} != set(range(len(units)))):
@@ -99,8 +102,9 @@ def run_case(case, kernel, tools):
     with tempfile.TemporaryDirectory(prefix="ufs-lab-") as tmp_name:
         tmp = Path(tmp_name)
         media = tmp / "media"
-        units = prepare(media, case)
-        rd = ramdisk(tmp, tools, units)
+        payload, lp_expected, lp = make_super(tmp) if case == LP_CASE else (None, None, None)
+        units = prepare(media, case, payload)
+        rd = ramdisk(tmp, tools, units, lp_expected)
         trace = tmp / "trace"
         events = tmp / "events"
         events.write_text("ufs_exec_scsi_cmd\nufs_exec_query_cmd\n")
@@ -144,6 +148,9 @@ def run_case(case, kernel, tools):
                 print("UFS trace lines:", len(events_text.splitlines()))
                 print("\n".join(events_text.splitlines()[-5:]))
         proof = guest_check(console, units)
+        if lp:
+            verify_mappings(console, lp)
+            proof["logical_partitions"] = lp
         backup = "Primary GPT is invalid, using alternate GPT." in console
         primary = "Alternate GPT is invalid, using primary GPT." in console
         if backup != (case == "backup-recovery") or primary != (case == "alternate-damaged"):
@@ -162,6 +169,22 @@ def run_case(case, kernel, tools):
         return dict(case=case, media=units, guest=proof, trace=commands, backing_unchanged=True)
 
 
+def verify_mappings(log, info):
+    if log.count("RMX_LP_OK metadata=verified volumes=2 ro=1") != 1:
+        raise ValueError("missing LP mapping proof")
+    reply = "RMX_LP_ADB_BEGIN\n2000\ndm-0:ro:denied\ndm-1:ro:denied\n"
+    for i, vol in enumerate(info["volumes"]):
+        dev = f"dm-{i}"
+        if log.count(f"RMX_UFS_HASH {dev} {vol['image_sha256']}\n") != 1:
+            raise ValueError("mapped filesystem hash mismatch")
+        msg = f"RMX_LP_MOUNT {vol['name']} {vol['filesystem']} extents={vol['extent_count']} ro=1\n"
+        if log.count(msg) != 1:
+            raise ValueError("missing read-only mount")
+        reply += f"{vol['file_sha256']}  /{vol['name']}/probe.bin\n"
+    if log.count(reply + "LP_DONE\n") != 1:
+        raise ValueError("authenticated shell could not verify read-only files")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kernel", type=Path, required=True)
@@ -172,7 +195,10 @@ def main():
     image_hash = kernel_check(args.kernel, args.revision)
     version = subprocess.check_output(["qemu-system-aarch64", "--version"], text=True).splitlines()[0]
     print(version)
-    tests = [run_case(case, args.kernel, args.tools) for case in CASES]
+    config = (args.kernel / "final.config").read_text().splitlines()
+    if not all(f"CONFIG_{option}=y" in config for option in ("BLK_DEV_DM", "EROFS_FS", "EROFS_FS_ZIP", "EXT4_FS")):
+        raise ValueError("missing lab logical volume or filesystem support")
+    tests = [run_case(case, args.kernel, args.tools) for case in (LP_CASE, *CASES)]
     report = dict(passed=True, kernel_sha256=image_hash, kernel_revision=args.revision,
                   source_commit=ACK, kernel_release=RELEASE, qemu=version,
                   test_revision=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),

@@ -12,6 +12,7 @@ TABLE_BLOCKS = ENTRIES * ENTRY // BS
 CASES = ("intact", "primary-damaged", "backup-recovery", "alternate-damaged",
          "both-damaged", "third-lun-gpt")
 FORCE_GPT = {"backup-recovery", "both-damaged"}
+LP_CASE = "logical-super"
 LAYOUTS = (
     (2048, (("boot-lab", 256, 256), ("system-lab", 768, 1024))),
     (3072, (("metadata-lab", 256, 512), ("scratch-lab", 1024, 1536))),
@@ -29,20 +30,24 @@ def guid(name):
 
 
 def lun_count(case):
-    if case not in CASES:
+    if case not in (*CASES, LP_CASE):
         raise ValueError("unknown media test")
-    return 3 if case == "third-lun-gpt" else 2
+    return 3 if case in ("third-lun-gpt", LP_CASE) else 2
 
 
-def make_unit(lun, case):
+def make_unit(lun, case, super_data=None):
     if type(lun) is not int or lun not in range(lun_count(case)):
         raise ValueError("invalid synthetic LUN or GPT case")
-    if case == "third-lun-gpt" and lun < 2:
+    if lun_count(case) == 3 and lun < 2:
         # Small raw logical units contain no partition table or executable code.
         empty = bytearray(1024 * BS)
         empty[BS:2*BS] = hashlib.shake_256(f"raw-lun-{lun}".encode()).digest(BS)
         return empty, dict(lun=lun, blocks=1024, sha256=digest(empty), partitions=[])
     blocks, parts = LAYOUTS[lun if lun < 2 else 1]
+    if case == LP_CASE:
+        if super_data is None or len(super_data) != 16 * 1024 * 1024:
+            raise ValueError("missing synthetic super")
+        blocks, parts = 4608, (("super", 256, 4096),)
     disk = bytearray(blocks * BS)
     # Protective MBR in logical block 0. No boot code.
     struct.pack_into("<B3sB3sII", disk, 446, 0, b"\0\2\0", 0xee, b"\xff" * 3, 1, blocks - 1)
@@ -52,7 +57,7 @@ def make_unit(lun, case):
     for i, (name, start, length) in enumerate(parts):
         struct.pack_into("<16s16sQQQ72s", table, i * ENTRY, BASIC, guid(name), start, start + length - 1,
                          0, name.encode("utf-16le"))
-        data = hashlib.shake_256(b"ARM64-UFS-test-" + name.encode()).digest(length * BS)
+        data = super_data if case == LP_CASE else hashlib.shake_256(b"ARM64-UFS-test-" + name.encode()).digest(length * BS)
         disk[start * BS:(start + length) * BS] = data
         expected.append(dict(name=name, first_lba=start, blocks=length, sha256=digest(data)))
     end = blocks - 1
@@ -74,13 +79,13 @@ def make_unit(lun, case):
     return disk, dict(lun=lun, blocks=blocks, sha256=digest(disk), partitions=expected)
 
 
-def prepare(directory, case):
+def prepare(directory, case, super_data=None):
     """Only create regular files in a fresh temporary subdirectory."""
     directory = Path(directory)
     directory.mkdir(mode=0o700)
     units = []
     for lun in range(lun_count(case)):
-        image, info = make_unit(lun, case)
+        image, info = make_unit(lun, case, super_data)
         with (directory / f"lun{lun}.raw").open("xb") as stream:
             stream.write(image)
         units.append(info)

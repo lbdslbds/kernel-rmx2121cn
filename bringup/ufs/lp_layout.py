@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Read bounded, single-device, read-only Android LP metadata from a raw image."""
+import argparse
+from collections import Counter
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import struct
+
+SECTOR = 512
+PAGE = 4096
+GEOMETRY = struct.Struct("<II32sIII")
+HEADER = struct.Struct("<IHHI32sI32s")
+DESCRIPTOR = struct.Struct("<III")
+PARTITION = struct.Struct("<36sIIII")
+EXTENT = struct.Struct("<QIQI")
+GROUP = struct.Struct("<36sIQ")
+DEVICE = struct.Struct("<QIIQ36sI")
+FORMATS = (PARTITION, EXTENT, GROUP, DEVICE)
+GEOM_MAGIC = 0x616c4467
+HEADER_MAGIC = 0x414c5030
+
+
+def require(value, reason):
+    if not value:
+        raise ValueError(reason)
+
+
+def checksum(blob):
+    return hashlib.sha256(blob).digest()
+
+
+def checked_name(raw):
+    key, _, pad = raw.partition(b"\0")
+    require(not any(pad) and re.fullmatch(rb"[a-zA-Z0-9_.-]+", key) and key not in (b".", b".."), "invalid LP name")
+    return key.decode("ascii")
+
+
+def geometry(data):
+    require(len(data) == PAGE, "geometry read")
+    magic, size, expected, capacity, slots, block = GEOMETRY.unpack_from(data)
+    require(magic == GEOM_MAGIC and size == GEOMETRY.size, "unsupported geometry")
+    require(expected == checksum(data[:8] + bytes(32) + data[40:size]), "geometry checksum")
+    require(block == PAGE and 1 <= slots <= 4 and PAGE <= capacity <= 1024*1024 and capacity % SECTOR == 0,
+            "outside supported 4 KiB lab geometry")
+    return capacity, slots, block
+
+
+def parse_slot(blob, device_size, metadata_end):
+    require(len(blob) >= 128, "short LP header")
+    magic, major, minor, size, expected, table_len, table_hash = HEADER.unpack_from(blob)
+    require(magic == HEADER_MAGIC and major == 10 and minor in (0, 1, 2), "LP version")
+    require(size == (256 if minor == 2 else 128) and size + table_len <= len(blob), "LP header or table size")
+    require(expected == checksum(blob[:12] + bytes(32) + blob[44:size]), "header checksum")
+    if minor == 2:
+        require(not any(blob[128:256]), "expanded flags or reserved bytes outside the single-device profile")
+    payload = blob[size:size+table_len]
+    require(table_hash == checksum(payload), "table checksum")
+    tables, cursor = [], 0
+    for i, layout in enumerate(FORMATS):
+        off, count, stride = DESCRIPTOR.unpack_from(blob, 80 + i*12)
+        require(stride == layout.size and off == cursor and 0 < count <= 8192
+                and off + count * stride <= table_len, "invalid or noncanonical table descriptor")
+        cursor += count * stride
+        tables.append(list(layout.iter_unpack(payload[off:cursor])))
+    require(cursor == table_len, "trailing table bytes")
+    parts, extents, groups, devices = tables
+    require(len(devices) == 1, "expected one device")
+    first, alignment, offset, size_bytes, name, flags = devices[0]
+    require(checked_name(name) == "super" and flags == 0 and size_bytes == device_size and size_bytes % PAGE == 0,
+            "device identity or size mismatch")
+    require(metadata_end <= first * SECTOR < size_bytes and first % 8 == 0, "metadata overlaps logical sectors")
+    require(alignment == 0 or alignment % PAGE == 0, "alignment not compatible with 4 KiB sectors")
+    require(offset == 0, "unsupported device alignment offset")
+    seen, usage, names, ranges, result = set(), Counter(), set(), [], []
+    require(len({checked_name(g[0]) for g in groups}) == len(groups) and all(g[1] == 0 for g in groups),
+            "duplicate or slot-suffixed group")
+    for label, attributes, start, count, group in parts:
+        key = checked_name(label)
+        require(key not in names and attributes == 1, "duplicate or non-read-only logical partition")
+        names.add(key)
+        require(0 <= group < len(groups) and 0 < count and start + count <= len(extents), "bad extent or group index")
+        mapped, logical = [], 0
+        for index in range(start, start + count):
+            require(index not in seen, "reused extent")
+            seen.add(index)
+            length, typ, sector, source = extents[index]
+            require(typ == 0 and source == 0, "only linear targets on the super device are supported")
+            require(length > 0 and sector >= first and (sector + length)*SECTOR <= device_size and
+                    not ((length | sector) & 7), "unaligned or out-of-range extent")
+            ranges.append((sector, sector + length))
+            mapped.append(dict(logical_sector=logical, physical_sector=sector, sectors=length))
+            logical += length
+        usage[group] += logical * SECTOR
+        require(not groups[group][2] or usage[group] <= groups[group][2], "group capacity exceeded")
+        result.append(dict(name=key, size=logical*SECTOR, read_only=True, extents=mapped))
+    require(len(seen) == len(extents), "unreferenced extent")
+    ranges.sort()
+    require(all(a[1] <= b[0] for a, b in zip(ranges, ranges[1:])), "overlapping extents")
+    return dict(version=f"{major}.{minor}", partitions=result, extents=len(extents),
+                digest=checksum(blob[:size+table_len]).hex())
+
+
+def read_raw(stream, offset, length):
+    stream.seek(offset)
+    data = stream.read(length)
+    require(len(data) == length, "short image read")
+    return data
+
+
+def filesystem_signature(data):
+    if data[:4] == b"\xe2\xe1\xf5\xe0":
+        return "erofs"
+    if data[56:58] == b"\x53\xef":
+        return "ext4"
+    return "unrecognized"
+
+
+def inspect(stream, device_size, include_signatures=False):
+    """Strict audit of both copies in every slot, without selecting an active slot."""
+    a, b = (read_raw(stream, loc, PAGE) for loc in (PAGE, 2*PAGE))
+    max_size, slots, block = geometry(a)
+    require(geometry(b) == (max_size, slots, block), "geometry copies disagree")
+    end = 3 * PAGE + 2 * max_size * slots
+    require(end < device_size, "metadata area outside super")
+    inventory = []
+    for slot in range(slots):
+        primary, backup = [parse_slot(read_raw(stream, 3*PAGE + (slot + i*slots)*max_size, max_size),
+                                      device_size, end) for i in (0, 1)]
+        require(primary == backup, "primary and backup metadata differ")
+        if include_signatures:
+            for part in primary["partitions"]:
+                offset = part["extents"][0]["physical_sector"] * SECTOR
+                part["signature"] = filesystem_signature(read_raw(stream, offset + 1024, 60))
+        inventory.append(primary)
+    return dict(block_size=block, metadata_bytes=end, copies_verified=True, slots=inventory)
+
+
+def audit_path(path):
+    require(stat.S_ISREG(path.stat().st_mode) and not path.is_symlink(), "expected raw regular file")
+    with path.open("rb") as f:
+        st = os.fstat(f.fileno())
+        require(stat.S_ISREG(st.st_mode), "expected raw regular file")
+        report = inspect(f, st.st_size, True)
+    for s in report["slots"]:
+        s["signatures"] = dict(Counter(p["signature"] for p in s["partitions"]))
+        s["max_extents_per_partition"] = max(len(p["extents"]) for p in s["partitions"])
+        s["partition_count"] = len(s.pop("partitions"))
+        s.pop("digest")
+    return report
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("super_image", type=Path)
+    print(json.dumps(audit_path(parser.parse_args().super_image), indent=2))

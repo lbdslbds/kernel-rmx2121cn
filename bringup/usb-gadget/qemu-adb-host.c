@@ -79,6 +79,24 @@ static unsigned recvpacket(const char *tag,unsigned *a)
     return h[3];
 }
 
+#ifdef RMX_UFS_LAB
+static void followup(unsigned previous, char *cmd, const char *sentinel, char *reply, size_t room)
+{
+    unsigned a;
+    sendpkt("OPEN",2,0,cmd,strlen(cmd)+1);
+    CHECK(!recvpacket("OKAY",&a) && a!=previous);
+    unsigned local=a;
+    reply[0]=0;
+    while (!strstr(reply,sentinel)) {
+        unsigned got=recvpacket("WRTE",&a);
+        CHECK(a==local && got && strlen(reply)+got<room);
+        strcat(reply,(char *)data);
+        sendpkt("OKAY",2,local,NULL,0);
+    }
+    CHECK(!recvpacket("CLSE",&a) && a==local);
+}
+#endif
+
 int main(void)
 {
     int child=fork();
@@ -87,7 +105,7 @@ int main(void)
     fd=locate();
     CHECK(fd>=0);
 #ifdef RMX_UFS_LAB
-    unsigned units = check_ufs();
+    enum guest_case scenario = check_ufs();
 #endif
     int len=read(fd,data,4096), adb=0;
     for (int i=0;i+2<=len && data[i]>=2 && i+data[i]<=len;i+=data[i]) {
@@ -140,27 +158,26 @@ int main(void)
     CHECK(!strncmp(reply+5,"6.18.33-rmx2121-ufs-lab\n",strlen("6.18.33-rmx2121-ufs-lab\n")));
     dprintf(1,"RMX_UFS_ADB_BEGIN\n%s",reply);
     CHECK(!recvpacket("CLSE",&a) && a==local);
-    if (units==3) {
+    if (scenario==IDLE) {
         struct timespec begin, end_time;
         CHECK(clock_gettime(CLOCK_MONOTONIC,&begin)==0);
         unsigned left=60;
         while (left) left=sleep(left);
         char again[]="shell:id -u; uname -r; cat /sys/class/block/sd?/ro; echo UFS_ALIVE";
-        sendpkt("OPEN",2,0,again,sizeof(again));
-        CHECK(!recvpacket("OKAY",&a) && a!=local);
-        local=a;
-        reply[0]=0;
-        while (!strstr(reply,"UFS_ALIVE\n")) {
-            unsigned got=recvpacket("WRTE",&a);
-            CHECK(a==local && got && strlen(reply)+got<sizeof(reply));
-            strcat(reply,(char *)data);
-            sendpkt("OKAY",2,local,NULL,0);
-        }
-        CHECK(!recvpacket("CLSE",&a) && a==local);
+        followup(local,again,"UFS_ALIVE\n",reply,sizeof(reply));
         CHECK(clock_gettime(CLOCK_MONOTONIC,&end_time)==0);
         CHECK(end_time.tv_sec-begin.tv_sec>=60);
         CHECK(!strcmp(reply,"2000\n6.18.33-rmx2121-ufs-lab\n1\n1\n1\nUFS_ALIVE\n"));
         dprintf(1,"RMX_UFS_ADB_SAME_TRANSPORT idle=60 uid=2000 ro=3\n");
+    } else if (scenario==DYNAMIC) {
+        char lp[]="shell:id -u; "
+                  "for d in dm-0 dm-1; do "
+                  "test -b /dev/$d && test \"$(cat /sys/class/block/$d/ro)\" = 1 || exit 2; "
+                  "if (exec 3</dev/$d) 2>/dev/null; then exit 3; fi; "
+                  "echo $d:ro:denied; done; "
+                  "sha256sum /system_lab/probe.bin /vendor_lab/probe.bin && echo LP_DONE";
+        followup(local,lp,"LP_DONE\n",reply,sizeof(reply));
+        dprintf(1,"RMX_LP_ADB_BEGIN\n%s",reply);
     }
 #endif
     dprintf(1,"RMX_TEST_OK high-speed AUTH uid=2000 uname=6.18.33\n");

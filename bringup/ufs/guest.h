@@ -91,9 +91,14 @@ static void check_bytes(const char *dev, unsigned blocks, const char *sha)
     dprintf(1, "RMX_UFS_HASH %s %s\n", dev, hex);
 }
 
-static unsigned check_ufs(void)
+#include "guest-lp.h"
+
+enum guest_case { BASIC, IDLE, DYNAMIC };
+
+static enum guest_case check_ufs(void)
 {
     struct unit info[3] = {0};
+    char super_dev[16] = {0};
     unsigned units, total_parts = 0;
     FILE *f = fopen("/expected", "r");
     CHECK(f && fscanf(f, "%u", &units) == 1 && (units == 2 || units == 3));
@@ -101,7 +106,7 @@ static unsigned check_ufs(void)
         struct unit *u = &info[i];
         unsigned lun;
         CHECK(fscanf(f, "%u %u %64s %u", &lun, &u->blocks, u->sha, &u->parts) == 4);
-        CHECK(lun == i && (u->parts == 0 || u->parts == 2));
+        CHECK(lun == i && (u->parts == 0 || u->parts == 2 || (i == 2 && u->parts == 1)));
         total_parts += u->parts;
         for (unsigned j = 0; j < u->parts; j++) {
             struct part *p = &u->part[j];
@@ -144,6 +149,10 @@ static unsigned check_ufs(void)
             snprintf(label, sizeof(label), "\nPARTNAME=%s\n", p->label);
             CHECK(strstr(event, label));
             check_bytes(name, p->blocks, p->sha);
+            if (u->parts == 1) {
+                CHECK(lun == 2 && !strcmp(p->label, "super"));
+                strcpy(super_dev, name);
+            }
         }
     }
     DIR *d = opendir("/sys/class/block");
@@ -153,5 +162,9 @@ static unsigned check_ufs(void)
     while ((e = readdir(d))) if (e->d_name[0] != '.') count++;
     CHECK(!closedir(d) && seen == (1U << units) - 1 && count == units + total_parts);
     dprintf(1, "RMX_UFS_OK devices=%u ro=1\n", count);
-    return units;
+    if (*super_dev) {
+        check_super(super_dev);
+        return DYNAMIC;
+    }
+    return units == 3 ? IDLE : BASIC;
 }

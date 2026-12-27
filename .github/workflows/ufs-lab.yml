@@ -48,9 +48,9 @@ jobs:
       - name: Build isolated guest host and unchanged diagnostic PID 1
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y busybox-static gcc libc6-dev libssl-dev openssl qemu-system-arm
+          sudo apt-get install --no-install-recommends -y busybox-static gcc libc6-dev libssl-dev openssl qemu-system-arm erofs-utils e2fsprogs
           mkdir -p artifacts/ufs-results "$RUNNER_TEMP/tools"
-          dpkg-query -W busybox-static libssl-dev qemu-system-arm > artifacts/ufs-results/packages.txt
+          dpkg-query -W busybox-static libssl-dev qemu-system-arm erofs-utils e2fsprogs > artifacts/ufs-results/packages.txt
           cd bringup/usb-gadget
           out="$RUNNER_TEMP/tools"
           gcc -O2 -Wall -Wextra -static -s phone-init.c diag-adb.c -lcrypto -pthread -ldl -o "$out/init"
@@ -61,7 +61,7 @@ jobs:
             if readelf -l "$file" | grep INTERP; then exit 1; fi
           done
           qemu-system-aarch64 -device ufs,help
-      - name: Exercise 4 KiB GPT recovery and a third-LUN partition table with authenticated USB
+      - name: Read synthetic UFS, GPT, Android LP, EROFS and ext4 with authenticated USB
         run: |
           python3 -B -u bringup/ufs/qemu_lab.py --kernel "$RUNNER_TEMP/lab/kernel" \
             --tools "$RUNNER_TEMP/tools" --revision "$(cat "$RUNNER_TEMP/revision")" \
