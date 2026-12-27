@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Boot the isolated lab kernel on disposable QEMU UFS media and dummy USB."""
+import argparse
+import gzip
+import json
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+from fixture import CASES, digest, expected_text, prepare
+from trace_check import verify_trace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "minimal-initramfs"))
+from build import archive_entries, make_newc, inspect_newc
+
+RELEASE = "6.18.33-rmx2121-ufs-lab"
+ACK = "846dd6f9b6c61b6aa95e141455ce8f0ea44b29ef"
+OK = b"RMX_TEST_OK high-speed AUTH uid=2000 uname=6.18.33"
+
+
+def kernel_check(directory, revision):
+    manifest = json.loads((directory / "build-manifest.json").read_bytes())
+    image = (directory / "Image").read_bytes()
+    config = (directory / "final.config").read_bytes()
+    required = ("USB_DUMMY_HCD", "USB_CONFIGFS_F_FS", "SCSI_UFSHCD_PCI", "PCI_HOST_GENERIC",
+                "SCSI_UFS_MEDIATEK", "PHY_MTK_UFS", "BLK_DEV_SD", "EFI_PARTITION")
+    if (not re.fullmatch("[0-9a-f]{40}", revision) or manifest["build_definitions_commit"] != revision
+            or not manifest["usb_gadget_lab"] or not manifest["ufs_lab"] or not manifest["not_for_flashing"]
+            or manifest["phone_boot_tested"] or manifest["physical_ufs_tested"] or "measured_fdt_layout" in manifest
+            or manifest["source_commit"] != ACK or manifest["kernel_release"] != RELEASE
+            or manifest["files"]["Image"]["sha256"] != digest(image) or image[56:60] != b"ARMd"
+            or b"Linux version " + RELEASE.encode() + b" " not in image
+            or manifest["final_config_sha256"] != digest(config)
+            or not all(f"CONFIG_{n}=y" in config.decode().splitlines() for n in required)):
+        raise ValueError("unexpected UFS/USB lab kernel")
+    return digest(image)
+
+
+def ramdisk(tmp, tools, units):
+    # Generated only in a disposable runner directory. Never archive the keys or initramfs.
+    key = tmp / "test-only.pem"
+    subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-out", key,
+                    "-pkeyopt", "rsa_keygen_bits:2048"], check=True, stderr=subprocess.DEVNULL)
+    pub = subprocess.check_output(["openssl", "pkey", "-in", key, "-pubout"])
+    entries = archive_entries((tools / "init").read_bytes())
+    entries.extend((name, stat.S_IFDIR | 0o755, b"", 0, 0) for name in ("bin", "config", "ffs"))
+    entries.extend((name, stat.S_IFREG | mode, blob, 0, 0) for name, mode, blob in (
+        ("host.pem", 0o400, pub), ("test-only.pem", 0o400, key.read_bytes()),
+        ("expected", 0o400, expected_text(units)), ("launch", 0o700, (tools / "host").read_bytes()),
+        ("bin/busybox", 0o755, (tools / "busybox").read_bytes())))
+    entries.extend(("bin/" + app, stat.S_IFLNK | 0o777, b"busybox", 0, 0)
+                   for app in ("sh", "id", "uname", "cat"))
+    archive = make_newc(entries)
+    inspect_newc(archive, entries)
+    name = tmp / "guest.gz"
+    name.write_bytes(gzip.compress(archive, compresslevel=3))
+    return name
+
+
+def guest_check(log, units):
+    if "RMX_TEST_FAIL" in log or OK.decode() not in log or any(token in log for token in (
+            "Kernel panic", "BUG:", "Oops:", "WARNING: CPU:", "I/O error, dev", "Call trace:")):
+        raise ValueError("guest failure, kernel warning or incomplete transport")
+    disks = re.findall(r"^RMX_UFS_DISK (sd[ab]) lun=([01]) parts=([02])$", log, re.M)
+    if len(disks) != 2 or {d[0] for d in disks} != {"sda", "sdb"} or {d[1] for d in disks} != {"0", "1"}:
+        raise ValueError("missing or duplicate UFS LUN")
+    wanted = {}
+    for dev, lun, parts in disks:
+        info = units[int(lun)]
+        if len(info["partitions"]) != int(parts):
+            raise ValueError("unexpected GPT recovery")
+        wanted[dev] = info["sha256"]
+        for index, p in enumerate(info["partitions"], 1):
+            wanted[dev + str(index)] = p["sha256"]
+    hashes = re.findall(r"^RMX_UFS_HASH (sd[ab][12]?) ([a-f0-9]{64})$", log, re.M)
+    if len(hashes) != len(wanted) or dict(hashes) != wanted or f"RMX_UFS_OK devices={len(wanted)} ro=1\n" not in log:
+        raise ValueError("missing read-only evidence or mismatched content")
+    reply = "RMX_UFS_ADB_BEGIN\n2000\n" + RELEASE + "\n"
+    reply += "".join(name + ":ro:denied\n" for name in sorted(wanted)) + "UFS_DONE\n"
+    if log.count(reply) != 1:
+        raise ValueError("ADB inventory or UID 2000 access check failed")
+    return dict(lun_by_disk={d[0]: int(d[1]) for d in disks}, verified_devices=sorted(wanted),
+                kernel_read_only=True, writable_opens_denied=True, shell_raw_reads_denied=True,
+                shell_uid=2000, high_speed_dummy_usb=True, authenticated=True)
+
+
+def run_case(case, kernel, tools):
+    print(f"=== {case} ===", flush=True)
+    with tempfile.TemporaryDirectory(prefix="ufs-lab-") as tmp_name:
+        tmp = Path(tmp_name)
+        media = tmp / "media"
+        units = prepare(media, case)
+        rd = ramdisk(tmp, tools, units)
+        trace = tmp / "trace"
+        events = tmp / "events"
+        events.write_text("ufs_exec_scsi_cmd\nufs_exec_query_cmd\n")
+        log = tmp / "console"
+        cmd = ["qemu-system-aarch64", "-machine", "virt,gic-version=3,highmem=off", "-accel", "tcg",
+               "-cpu", "max", "-smp", "2", "-m", "768", "-nodefaults", "-display", "none",
+               "-monitor", "none", "-serial", "stdio", "-nic", "none", "-no-reboot",
+               "-kernel", str(kernel / "Image"), "-initrd", str(rd), "-append",
+               "console=ttyAMA0 rdinit=/launch loglevel=6 panic=-1 printk.devkmsg=on",
+               "-D", str(trace), "-trace", "events=" + str(events), "-device", "ufs,id=ufs0"]
+        for n in (0, 1):
+            disk = media / f"lun{n}.raw"
+            disk.chmod(0o400)
+            cmd += ["-drive", f"if=none,id=drv{n},file={disk},format=raw,readonly=on",
+                    "-device", f"ufs-lu,bus=ufs0,drive=drv{n},lun={n}"]
+        with log.open("wb") as out, subprocess.Popen(cmd, stdin=subprocess.DEVNULL,
+                                                       stdout=out, stderr=subprocess.STDOUT) as proc:
+            try:
+                deadline = time.monotonic() + 110
+                while time.monotonic() < deadline:
+                    data = log.read_bytes()
+                    if OK in data:
+                        break
+                    if b"RMX_TEST_FAIL" in data or proc.poll() is not None:
+                        raise RuntimeError("QEMU failed")
+                    time.sleep(0.2)
+                else:
+                    raise TimeoutError("guest did not complete")
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
+                console = log.read_text(errors="replace")
+                print("\n".join(line for line in console.splitlines() if "RMXDEV1:" not in line)[-6500:])
+                events_text = trace.read_text(errors="replace") if trace.exists() else ""
+                print("UFS trace lines:", len(events_text.splitlines()))
+                print("\n".join(events_text.splitlines()[-5:]))
+        proof = guest_check(console, units)
+        commands = verify_trace(events_text)
+        for u in units:
+            if digest((media / f"lun{u['lun']}.raw").read_bytes()) != u["sha256"]:
+                raise ValueError("backing image changed")
+        return dict(case=case, media=units, guest=proof, trace=commands, backing_unchanged=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--kernel", type=Path, required=True)
+    parser.add_argument("--revision", required=True)
+    parser.add_argument("--tools", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    image_hash = kernel_check(args.kernel, args.revision)
+    version = subprocess.check_output(["qemu-system-aarch64", "--version"], text=True).splitlines()[0]
+    print(version)
+    tests = [run_case(case, args.kernel, args.tools) for case in CASES]
+    report = dict(passed=True, kernel_sha256=image_hash, kernel_revision=args.revision,
+                  source_commit=ACK, kernel_release=RELEASE, qemu=version,
+                  test_revision=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+                  init_sha256=digest((args.tools / "init").read_bytes()), synthetic_only=True,
+                  physical_usb_tested=False, physical_ufs_tested=False, platform_drivers_executed=False,
+                  controller="QEMU PCI UFS", tests=tests)
+    args.out.write_text(json.dumps(report, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main()

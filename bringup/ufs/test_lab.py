@@ -1,0 +1,89 @@
+import binascii
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+
+from fixture import BS, CASES, LAYOUTS, digest, make_unit, prepare
+from qemu_lab import guest_check, OK, RELEASE
+from trace_check import verify_trace
+
+
+class SyntheticMedia(unittest.TestCase):
+    def test_layout_and_recovery(self):
+        for case in CASES:
+            for lun in (0, 1):
+                with self.subTest(case=case, lun=lun):
+                    blob, info = make_unit(lun, case)
+                    count = len(blob) // 4096
+                    self.assertEqual((blob[450], blob[510:512]), (0xee, b"\x55\xaa"))
+                    self.assertEqual(struct.unpack_from("<II", blob, 454), (1, count - 1))
+                    self.assertEqual(info["sha256"], digest(blob))
+                    self.assertEqual(count, LAYOUTS[lun][0])
+                    ok = []
+                    for current, other, entry in ((1, count - 1, 2), (count - 1, 1, count - 5)):
+                        hdr = blob[current * BS:current * BS + 92]
+                        self.assertEqual(hdr[:8], b"EFI PART")
+                        crc = struct.unpack_from("<I", hdr, 16)[0]
+                        hdr[16:20] = bytes(4)
+                        ok.append(binascii.crc32(hdr) == crc)
+                        self.assertEqual(struct.unpack_from("<QQQQ", hdr, 24), (current, other, 6, count - 6))
+                        self.assertEqual(struct.unpack_from("<QII", hdr, 72), (entry, 128, 128))
+                        table = blob[entry * BS:(entry + 4) * BS]
+                        self.assertEqual(struct.unpack_from("<I", hdr, 88)[0], binascii.crc32(table))
+                        self.assertEqual(table, blob[2 * BS:6 * BS])
+                        last = 5
+                        for i, part in enumerate(info["partitions"]):
+                            offset = 128 * i
+                            start, end = struct.unpack_from("<QQ", table, offset + 32)
+                            label = table[offset+56:offset+128].decode("utf-16le").rstrip("\0")
+                            self.assertEqual((label, start, end+1-start), LAYOUTS[lun][1][i])
+                            self.assertGreater(start, last)
+                            self.assertLessEqual(end, count - 6)
+                            last = end
+                            self.assertEqual(part["sha256"], digest(blob[start * BS:(end+1) * BS]))
+                    self.assertEqual(ok, [lun == 1 or case == "intact", lun == 1 or case != "both-damaged"])
+                    self.assertEqual(len(info["partitions"]), 2 if any(ok) else 0)
+
+    def test_no_arbitrary_images(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(FileExistsError):
+                prepare(Path(tmp), "intact")
+        for pair in ((2, "intact"), (-1, "intact"), (0, "unknown")):
+            with self.assertRaises(ValueError):
+                make_unit(*pair)
+
+
+TRACE = """ufs_exec_query_cmd slot 0, opcode 0x6
+ufs_exec_query_cmd slot 0, opcode 0x1
+ufs_exec_scsi_cmd slot 1, lun 0x0, opcode 0x28
+ufs_exec_scsi_cmd slot 2, lun 0x1, opcode 0x88
+"""
+
+
+class Evidence(unittest.TestCase):
+    def test_trace_is_fail_closed(self):
+        self.assertEqual(verify_trace(TRACE)["read_commands"], {"0": 1, "1": 1})
+        for invalid in ("", TRACE.replace("lun 0x1", "lun 0x0"), TRACE + "ufs_exec_scsi_cmd bad",
+                        TRACE.replace("0x6", "0x4"), TRACE.replace("lun 0x1", "lun 0x2"),
+                        *(TRACE + f"ufs_exec_scsi_cmd slot 1, lun 0x0, opcode 0x{op:x}\n"
+                          for op in (0x0a, 0x2a, 0x42, 0x55, 0x8a, 0x93, 0xaa, 0xff))):
+            with self.assertRaises(ValueError):
+                verify_trace(invalid)
+
+    def test_guest_must_prove_content_and_access(self):
+        units = [dict(sha256=c * 64, partitions=[]) for c in ("a", "b")]
+        log = (f"RMX_UFS_DISK sda lun=1 parts=0\nRMX_UFS_HASH sda {'b'*64}\n"
+               f"RMX_UFS_DISK sdb lun=0 parts=0\nRMX_UFS_HASH sdb {'a'*64}\n"
+               "RMX_UFS_OK devices=2 ro=1\nRMX_UFS_ADB_BEGIN\n2000\n"
+               f"{RELEASE}\nsda:ro:denied\nsdb:ro:denied\nUFS_DONE\n{OK.decode()}\n")
+        self.assertTrue(guest_check(log, units)["shell_raw_reads_denied"])
+        for source, invalid in (("2000", "0"), ("denied", "ok"), ("b"*64, "a"*64),
+                                ("lun=1", "lun=0"), ("parts=0", "parts=2"), ("ro=1", "ro=0"),
+                                ("RMX_TEST_OK", "RMX_TEST_FAIL")):
+            with self.assertRaises(ValueError):
+                guest_check(log.replace(source, invalid), units)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -17,6 +17,9 @@
 #define CHECK(x) do { if (!(x)) { dprintf(1,"RMX_TEST_FAIL line=%d errno=%d\n",__LINE__,errno); _exit(1); } } while (0)
 static int fd, in, out;
 static unsigned char data[4097];
+#ifdef RMX_UFS_LAB
+#include "../ufs/guest.h"
+#endif
 
 static int field(const char *node,const char *attr)
 {
@@ -83,6 +86,9 @@ int main(void)
     if (child) { execl("/init","init",(char *)NULL); CHECK(0); }
     fd=locate();
     CHECK(fd>=0);
+#ifdef RMX_UFS_LAB
+    check_ufs();
+#endif
     int len=read(fd,data,4096), adb=0;
     for (int i=0;i+2<=len && data[i]>=2 && i+data[i]<=len;i+=data[i]) {
         if (data[i+1]==4 && data[i]>=9)
@@ -108,18 +114,32 @@ int main(void)
           EVP_PKEY_CTX_set_signature_md(ctx,EVP_sha1())>0 && EVP_PKEY_sign(ctx,sig,&n,data,20)>0);
     sendpkt("AUTH",2,0,sig,n);
     CHECK(recvpacket("CNXN",&a)>0 && !strncmp((char *)data,"device::",8));
+#ifdef RMX_UFS_LAB
+    char cmd[]="shell:id -u; uname -r; "
+               "for b in /sys/class/block/sd*; do d=${b##*/}; "
+               "test -b /dev/$d && test \"$(cat $b/ro)\" = 1 || exit 2; "
+               "if (exec 3</dev/$d) 2>/dev/null; then exit 3; fi; "
+               "echo $d:ro:denied; done; echo UFS_DONE";
+    const char *end="UFS_DONE\n";
+#else
     char cmd[]="shell:id -u; uname -r";
+    const char *end="6.18.33-rmx2121-usb-gadget-lab";
+#endif
     sendpkt("OPEN",1,0,cmd,sizeof(cmd));
     CHECK(recvpacket("OKAY",&a)==0);
     unsigned local=a;
     char reply[512]={0};
-    while (!strstr(reply,"6.18.33-rmx2121-usb-gadget-lab")) {
+    while (!strstr(reply,end)) {
         unsigned got=recvpacket("WRTE",&a);
         CHECK(a==local && got && strlen(reply)+got<sizeof(reply));
         strcat(reply,(char *)data);
         sendpkt("OKAY",1,local,NULL,0);
     }
     CHECK(!strncmp(reply,"2000\n",5));
+#ifdef RMX_UFS_LAB
+    CHECK(!strncmp(reply+5,"6.18.33-rmx2121-ufs-lab\n",strlen("6.18.33-rmx2121-ufs-lab\n")));
+    dprintf(1,"RMX_UFS_ADB_BEGIN\n%s",reply);
+#endif
     dprintf(1,"RMX_TEST_OK high-speed AUTH uid=2000 uname=6.18.33\n");
     return 0;
 }

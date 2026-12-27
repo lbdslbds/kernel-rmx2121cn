@@ -1,0 +1,75 @@
+name: QEMU UFS read-only and authenticated ADB
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_run:
+        description: Successful ufs-lab-kernel run from this repository on main
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exercise:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    env:
+      LC_ALL: C.UTF-8
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check fixture integrity and reject false successes
+        run: |
+          python3 -B -m unittest discover -s bringup/ufs -v
+          python3 -B -m unittest discover -s bringup/usb-gadget
+      - name: Verify lab build identity and inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.kernel_run }}
+        run: |
+          [[ "$RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" > "$RUNNER_TEMP/build.json"
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .path == ".github/workflows/ufs-lab-kernel.yml" and .conclusion == "success" and
+            .event == "workflow_dispatch" and .head_branch == "main" and .head_repository.full_name == $repo
+          ' "$RUNNER_TEMP/build.json"
+          rev=$(jq -er .head_sha "$RUNNER_TEMP/build.json")
+          [[ "$rev" =~ ^[a-f0-9]{40}$ ]]
+          git merge-base --is-ancestor "$rev" HEAD
+          git diff --exit-code "$rev" HEAD -- scripts/build-minimal-ack.sh bringup/minimal-core \
+            patches/minimal-ack bringup/usb-gadget/lab.config bringup/ufs/lab.config .github/workflows/ufs-lab-kernel.yml
+          echo "$rev" > "$RUNNER_TEMP/revision"
+          gh run download "$RUN" -n "rmx2121-ufs-lab-kernel-$RUN" -D "$RUNNER_TEMP/lab"
+          (cd "$RUNNER_TEMP/lab/kernel" && sha256sum -c SHA256SUMS)
+      - name: Build isolated guest host and unchanged diagnostic PID 1
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y busybox-static gcc libc6-dev libssl-dev openssl qemu-system-arm
+          mkdir -p artifacts/ufs-results "$RUNNER_TEMP/tools"
+          dpkg-query -W busybox-static libssl-dev qemu-system-arm > artifacts/ufs-results/packages.txt
+          cd bringup/usb-gadget
+          out="$RUNNER_TEMP/tools"
+          gcc -O2 -Wall -Wextra -static -s phone-init.c diag-adb.c -lcrypto -pthread -ldl -o "$out/init"
+          gcc -O2 -Wall -Wextra -Werror -DRMX_UFS_LAB -static -s qemu-adb-host.c -lcrypto -pthread -ldl -o "$out/host"
+          cp "$(command -v busybox)" "$out/busybox"
+          for file in "$out/init" "$out/host" "$out/busybox"; do
+            readelf -h "$file" | grep AArch64
+            if readelf -l "$file" | grep INTERP; then exit 1; fi
+          done
+          qemu-system-aarch64 -device ufs,help
+      - name: Exercise intact, single-corrupt and double-corrupt 4 KiB GPT with authenticated USB
+        run: |
+          python3 -B -u bringup/ufs/qemu_lab.py --kernel "$RUNNER_TEMP/lab/kernel" \
+            --tools "$RUNNER_TEMP/tools" --revision "$(cat "$RUNNER_TEMP/revision")" \
+            --out artifacts/ufs-results/report.json
+          cd artifacts/ufs-results
+          sha256sum packages.txt report.json > SHA256SUMS
+          jq '.tests[] | {case, guest, trace, backing_unchanged}' report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rmx2121-ufs-results-${{ github.run_id }}
+          path: artifacts/ufs-results/
+          retention-days: 14
