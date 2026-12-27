@@ -3,13 +3,26 @@ import io
 import struct
 import unittest
 
-from fixture import LP_CASE, LP_INDEX, BS, make_unit
+from fixture import DENSE_CASE, LP_CASE, LP_INDEX, BS, dense_layout, make_unit
 from lp_fixture import META_BYTES, MIB, PARTS, PAGE, SIZE, SLOT, metadata
 from lp_layout import checksum, crc32c, filesystem_header, first_stage, inspect, parse_slot
-from qemu_lab import verify_mappings
+from qemu_lab import verify_aliases, verify_mappings
 
 
 class LogicalPartitions(unittest.TestCase):
+    def test_by_name_requires_each_exact_alias_on_correct_node(self):
+        names = [name for name, start, length in dense_layout()]
+        unit = dict(partitions=[dict(name=name, number=i) for i, name in enumerate(names, 1)])
+        aliases = [f"oplusreserve{i}" for i in range(1,7)] + ["oplus_custom"]
+        log = "".join(f"RMX_ALIAS {names[i]} {v} sdb{i+1}\n" for i, v in enumerate(aliases))
+        log += "RMX_NAMES_OK raw=64 aliases=7 rejected=3 exact=1\nLP_DONE\n"
+        log += "".join(f"{name}:denied\n" for name in sorted(names+aliases)) + "NAMES_DONE\n"
+        self.assertEqual(verify_aliases(log,unit,"sdb")["denied_paths"], 71)
+        for old, bad in (("sdb7","sdc7"), ("opporeserve10","oplusreserve10"), ("exact=1","exact=0"),
+                         ("oplus_custom:denied","oplus_custom:ok"), ("oplusreserve2:denied\n","")):
+            with self.assertRaises(ValueError):
+                verify_aliases(log.replace(old, bad),unit,"sdb")
+
     def test_reject_missing_guest_evidence(self):
         info = {"volumes": [dict(name=name, filesystem=kind, image_sha256=str(i)*64,
                                  file_sha256=str(i+2)*64, extent_count=len(starts))
@@ -67,8 +80,9 @@ class LogicalPartitions(unittest.TestCase):
 
     def test_super_at_sparse_gpt_indices(self):
         payload = metadata().ljust(SIZE, b"\0")
-        self.assertEqual(list(LP_INDEX.values()), [1, 64, 128])
-        for case, number in LP_INDEX.items():
+        sparse = {k: n for k, n in LP_INDEX.items() if k != DENSE_CASE}
+        self.assertEqual(list(sparse.values()), [1, 64, 128])
+        for case, number in sparse.items():
             disk, unit = make_unit(2, case, payload)
             self.assertEqual(unit["partitions"][0]["number"], number)
             table = disk[2*BS:6*BS]
@@ -77,6 +91,25 @@ class LogicalPartitions(unittest.TestCase):
             self.assertEqual([i+1 for i in range(128) if any(table[i*128:(i+1)*128])], [number])
             self.assertEqual(table[(number-1)*128+56:number*128].decode("utf-16le").rstrip("\0"), "super")
             self.assertEqual(disk[256*BS:256*BS+SIZE], payload)
+
+    def test_dense_gpt_and_legacy_floor(self):
+        payload = metadata().ljust(SIZE, b"\0")
+        disk, unit = make_unit(2, DENSE_CASE, payload)
+        self.assertEqual([p["number"] for p in unit["partitions"]], list(range(1, 65)))
+        self.assertEqual(len({p["name"] for p in unit["partitions"]}), 64)
+        self.assertEqual(unit["partitions"][-1]["name"], "super")
+        self.assertEqual(struct.unpack_from("<Q", disk, BS + 40)[0], 34)
+        table = disk[2*BS:6*BS]
+        self.assertEqual(table, disk[-8*BS:-4*BS])
+        self.assertEqual(binascii.crc32(table), struct.unpack_from("<I", disk, BS+88)[0])
+        last = 5
+        for p in unit["partitions"]:
+            start, end = struct.unpack_from("<QQ", table, 128*(p["number"]-1)+32)
+            self.assertGreater(start, last)
+            self.assertEqual((start, end-start+1), (p["first_lba"], p["blocks"]))
+            last = end
+        self.assertLess(last, len(disk)//BS-8)
+        self.assertEqual(disk[256*BS:256*BS+SIZE], payload)
 
     def test_superblock_bounds_and_checksums(self):
         self.assertEqual(crc32c(b"123456789") ^ 0xffffffff, 0xe3069283)

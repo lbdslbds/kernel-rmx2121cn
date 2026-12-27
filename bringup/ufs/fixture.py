@@ -13,15 +13,25 @@ CASES = ("intact", "primary-damaged", "backup-recovery", "alternate-damaged",
          "both-damaged", "third-lun-gpt")
 FORCE_GPT = {"backup-recovery", "both-damaged"}
 LP_CASE = "logical-super"
+DENSE_CASE = "dense-super"
 # Exercise a normal entry, a sparse table beyond the initial SCSI minors
 # and the very last entry of both 128-entry copies.
-LP_INDEX = {LP_CASE: 1, "high-super": 64, "last-super": ENTRIES}
+LP_INDEX = {LP_CASE: 1, "high-super": 64, "last-super": ENTRIES, DENSE_CASE: 64}
 LAYOUTS = (
     (2048, (("boot-lab", 256, 256), ("system-lab", 768, 1024))),
     (3072, (("metadata-lab", 256, 512), ("scratch-lab", 1024, 1536))),
 )
 BASIC = uuid.UUID("0fc63daf-8483-4772-8e79-3d69d8477de4").bytes_le
 HEADER = struct.Struct("<8sIIIIQQQQ16sQIII")
+
+
+def dense_layout():
+    # Synthetic geometry with the 4 KiB MBR/GPT overhead before entry one,
+    # but a header using a legacy 34-block floor. Never repair or write a GPT.
+    labels = [f"opporeserve{i}" for i in range(1, 7)] + ["oppo_custom", "opporeserve10",
+              "oppo_custom_alt", "md_udc", "boot", "recovery", "vbmeta", "vbmeta_system", "vbmeta_vendor"]
+    labels += [f"example-{n:02d}" for n in range(len(labels) + 1, 64)]
+    return tuple((label, 16 + i*3, 3) for i, label in enumerate(labels)) + (("super", 256, 4096),)
 
 
 def digest(blob):
@@ -51,6 +61,8 @@ def make_unit(lun, case, super_data=None):
         if super_data is None or len(super_data) != 16 * 1024 * 1024:
             raise ValueError("missing synthetic super")
         blocks, parts = 4608, (("super", 256, 4096),)
+        if case == DENSE_CASE:
+            parts = dense_layout()
     disk = bytearray(blocks * BS)
     # Protective MBR in logical block 0. No boot code.
     struct.pack_into("<B3sB3sII", disk, 446, 0, b"\0\2\0", 0xee, b"\xff" * 3, 1, blocks - 1)
@@ -58,17 +70,18 @@ def make_unit(lun, case, super_data=None):
     table = bytearray(ENTRIES * ENTRY)
     expected = []
     for i, (name, start, length) in enumerate(parts):
-        number = LP_INDEX.get(case, i + 1)
+        number = LP_INDEX[case] if name == "super" else i + 1
         struct.pack_into("<16s16sQQQ72s", table, (number - 1) * ENTRY, BASIC, guid(name), start, start + length - 1,
                          0, name.encode("utf-16le"))
-        data = super_data if case in LP_INDEX else hashlib.shake_256(b"ARM64-UFS-test-" + name.encode()).digest(length * BS)
+        data = super_data if name == "super" else hashlib.shake_256(b"ARM64-UFS-test-" + name.encode()).digest(length * BS)
         disk[start * BS:(start + length) * BS] = data
         expected.append(dict(name=name, number=number, first_lba=start, blocks=length, sha256=digest(data)))
     end = blocks - 1
-    for here, other, entries in ((1, end, 2), (end, 1, end - TABLE_BLOCKS)):
+    first, backup = (34, end - 7) if case == DENSE_CASE else (2 + TABLE_BLOCKS, end - TABLE_BLOCKS)
+    for here, other, entries in ((1, end, 2), (end, 1, backup)):
         disk[entries * BS:(entries + TABLE_BLOCKS) * BS] = table
         hdr = bytearray(HEADER.pack(b"EFI PART", 0x10000, HEADER.size, 0, 0, here, other,
-                                    2 + TABLE_BLOCKS, end - TABLE_BLOCKS - 1, guid(f"disk{lun}"),
+                                    first, backup - 1, guid(f"disk{lun}"),
                                     entries, ENTRIES, ENTRY, binascii.crc32(table)))
         struct.pack_into("<I", hdr, 16, binascii.crc32(hdr))
         # Damage checksums, preserving data, LBA fields and signatures. LUN 1 is the control.

@@ -146,7 +146,11 @@ int main(void)
     sendpkt("OPEN",1,0,cmd,sizeof(cmd));
     CHECK(recvpacket("OKAY",&a)==0);
     unsigned local=a;
+#ifdef RMX_UFS_LAB
+    char reply[4096]={0};
+#else
     char reply[512]={0};
+#endif
     while (!strstr(reply,end)) {
         unsigned got=recvpacket("WRTE",&a);
         CHECK(a==local && got && strlen(reply)+got<sizeof(reply));
@@ -169,14 +173,22 @@ int main(void)
         CHECK(end_time.tv_sec-begin.tv_sec>=60);
         CHECK(!strcmp(reply,"2000\n6.18.33-rmx2121-ufs-lab\n1\n1\n1\nUFS_ALIVE\n"));
         dprintf(1,"RMX_UFS_ADB_SAME_TRANSPORT idle=60 uid=2000 ro=3\n");
-    } else if (scenario==DYNAMIC) {
-        char lp[]="shell:id -u; "
+    } else if (scenario==DYNAMIC || scenario==DENSE) {
+        char lp[1024]="shell:id -u; "
                   "for d in dm-0 dm-1; do "
                   "test -b /dev/$d && test \"$(cat /sys/class/block/$d/ro)\" = 1 || exit 2; "
                   "if (exec 3</dev/$d) 2>/dev/null; then exit 3; fi; "
                   "echo $d:ro:denied; done; "
-                  "sha256sum /system_lab/probe.bin /vendor_lab/probe.bin && echo LP_DONE";
-        followup(local,lp,"LP_DONE\n",reply,sizeof(reply));
+                  "sha256sum /system_lab/probe.bin /vendor_lab/probe.bin || exit 4; echo LP_DONE; ";
+        const char names[] =
+                    "for d in /dev/block/by-name/*; do test -b \"$d\" || exit 5; "
+                    "if (exec 3<\"$d\") 2>/dev/null; then exit 6; fi; "
+                    "echo ${d##*/}:denied; done; echo NAMES_DONE";
+        if (scenario==DENSE) {
+            CHECK(strlen(lp)+sizeof(names)<=sizeof(lp));
+            strcat(lp,names);
+        }
+        followup(local,lp,scenario==DENSE?"NAMES_DONE\n":"LP_DONE\n",reply,sizeof(reply));
         dprintf(1,"RMX_LP_ADB_BEGIN\n%s",reply);
     }
 #endif

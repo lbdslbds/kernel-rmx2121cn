@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 
-from fixture import CASES, FORCE_GPT, LP_CASE, LP_INDEX, digest, expected_text, prepare
+from fixture import CASES, DENSE_CASE, FORCE_GPT, LP_CASE, LP_INDEX, digest, expected_text, prepare
 from lp_fixture import make_super
 from trace_check import verify_trace, verify_guard
 
@@ -72,7 +72,7 @@ def guest_check(log, units):
     if "RMX_TEST_FAIL" in log or OK.decode() not in log or any(token in log for token in (
             "Kernel panic", "BUG:", "Oops:", "WARNING: CPU:", "I/O error, dev", "Call trace:")):
         raise ValueError("guest failure, kernel warning or incomplete transport")
-    disks = re.findall(r"^RMX_UFS_DISK (sd[abc]) lun=([012]) parts=([012])$", log, re.M)
+    disks = re.findall(r"^RMX_UFS_DISK (sd[abc]) lun=([012]) parts=([012]|64)$", log, re.M)
     names = {"sd" + c for c in "abc"[:len(units)]}
     if (len(disks) != len(units) or {d[0] for d in disks} != names or
             {int(d[1]) for d in disks} != set(range(len(units)))):
@@ -100,6 +100,31 @@ def guest_check(log, units):
     return dict(lun_by_disk={d[0]: int(d[1]) for d in disks}, verified_devices=sorted(wanted),
                 kernel_read_only=True, writable_opens_denied=True, shell_raw_reads_denied=True,
                 shell_uid=2000, high_speed_dummy_usb=True, authenticated=True)
+
+
+def verify_aliases(log, unit, disk):
+    labels = {p["name"]:disk + str(p["number"]) for p in unit["partitions"]}
+    pairs = {f"opporeserve{i}":f"oplusreserve{i}" for i in range(1, 7)}
+    pairs["oppo_custom"] = "oplus_custom"
+    required = [(old, new, labels[old]) for old, new in pairs.items()]
+    actual = re.findall(r"^RMX_ALIAS (\S+) (\S+) (\S+)$", log, re.M)
+    if (len(labels) != 64 or sorted(required) != sorted(actual) or
+            log.count("RMX_NAMES_OK raw=64 aliases=7 rejected=3 exact=1\n") != 1):
+        raise ValueError("incomplete or incorrect by-name alias proof")
+    names = sorted([*labels, *pairs.values()])
+    expected = "LP_DONE\n" + "".join(name + ":denied\n" for name in names) + "NAMES_DONE\n"
+    if log.count(expected) != 1:
+        raise ValueError("missing ADB by-name proof")
+    return dict(raw_labels=len(labels), aliases=len(pairs), denied_paths=len(names), exact_only=True,
+                duplicate_collision_and_invalid_rejected=True, gpt_unchanged=True)
+
+
+def trace_evidence(text, console):
+    # Keep only synthetic controller events for independent offline recounts.
+    events = [line[line.index("ufs_exec_"):] for line in text.splitlines()
+              if "ufs_exec_scsi_cmd" in line or "ufs_exec_query_cmd" in line]
+    guard = [line[line.index("RMX_UFS_GUARD "):] for line in console.splitlines() if "RMX_UFS_GUARD " in line]
+    return dict(controller=events, guard=guard)
 
 
 def run_case(case, kernel, tools, thread="multi"):
@@ -160,6 +185,8 @@ def run_case(case, kernel, tools, thread="multi"):
             if console.count(f"RMX_LP_SUPER {disk}{number} entry={number} lun=2\n") != 1:
                 raise ValueError("missing or incorrect sparse GPT evidence")
             lp["gpt_entry"] = number
+            if case == DENSE_CASE:
+                lp["by_name"] = verify_aliases(console, units[2], disk)
             verify_mappings(console, lp)
             lp.update(guest_mapping_source="verified super metadata", both_mounted_read_only=True,
                       uid2000_file_hashes_verified=True, uid2000_raw_access_denied=True,
@@ -181,6 +208,7 @@ def run_case(case, kernel, tools, thread="multi"):
             if digest((media / f"lun{u['lun']}.raw").read_bytes()) != u["sha256"]:
                 raise ValueError("backing image changed")
         return dict(case=case, media=units, guest=proof, trace=commands, backing_unchanged=True,
+                    evidence=trace_evidence(events_text, console),
                     tcg_thread=thread, vcpus=2)
 
 
@@ -226,10 +254,10 @@ def main():
                 item = run_case(case, args.kernel, args.tools, thread)
                 repeats.append(dict(case=case, round=index+1, tcg_thread=thread, vcpus=item["vcpus"],
                                     verified_devices=item["guest"]["verified_devices"],
-                                    trace=item["trace"], backing_unchanged=item["backing_unchanged"],
+                    trace=item["trace"], evidence=item["evidence"], backing_unchanged=item["backing_unchanged"],
                                     authenticated=item["guest"]["authenticated"],
                                     logical_partitions_checked="logical_partitions" in item["guest"]))
-    report = dict(passed=True, schema=2, kernel_sha256=image_hash, kernel_revision=args.revision,
+    report = dict(passed=True, schema=3, kernel_sha256=image_hash, kernel_revision=args.revision,
                   source_commit=ACK, kernel_release=RELEASE, qemu=version,
                   test_revision=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
                   init_sha256=digest((args.tools / "init").read_bytes()), synthetic_only=True,

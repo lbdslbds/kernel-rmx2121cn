@@ -116,5 +116,7 @@ def make_super(tmp, shared_helper=None):
                 require(not header["has_journal"] and not header["needs_recovery"] and
                         header["shared_blocks"] == bool(shared_helper), "unexpected ext4 flags")
                 if shared_helper:
+                    require((header["compat"], header["incompat"], header["ro_compat"]) == (0x28, 0x42, 0x407b),
+                            "shared ext4 feature mask mismatch")
                     item["shared_file_blocks_verified"] = [0, 7]
     return block, ("\n".join(expected) + "\n").encode("ascii"), dict(metadata_sha256=expected[0], volumes=evidence)

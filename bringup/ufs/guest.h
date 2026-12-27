@@ -14,7 +14,7 @@ struct part {
 struct unit {
     unsigned blocks, parts;
     char sha[65];
-    struct part part[2];
+    struct part part[64];
 };
 
 static void attr(const char *dev, const char *name, char *buf, size_t size)
@@ -104,8 +104,9 @@ static void check_bytes(const char *dev, unsigned blocks, const char *sha)
 }
 
 #include "guest-lp.h"
+#include "guest-alias.h"
 
-enum guest_case { BASIC, IDLE, DYNAMIC };
+enum guest_case { BASIC, IDLE, DYNAMIC, DENSE };
 
 static enum guest_case check_ufs(void)
 {
@@ -118,7 +119,7 @@ static enum guest_case check_ufs(void)
         struct unit *u = &info[i];
         unsigned lun;
         CHECK(fscanf(f, "%u %u %64s %u", &lun, &u->blocks, u->sha, &u->parts) == 4);
-        CHECK(lun == i && (u->parts == 0 || u->parts == 2 || (i == 2 && u->parts == 1)));
+        CHECK(lun == i && (u->parts == 0 || u->parts == 2 || (i == 2 && (u->parts == 1 || u->parts == 64))));
         total_parts += u->parts;
         for (unsigned j = 0; j < u->parts; j++) {
             struct part *p = &u->part[j];
@@ -163,11 +164,15 @@ static enum guest_case check_ufs(void)
             snprintf(label, sizeof(label), "\nPARTNAME=%s\n", p->label);
             CHECK(strstr(event, label));
             check_bytes(name, p->blocks, p->sha);
-            if (u->parts == 1) {
-                CHECK(lun == 2 && !strcmp(p->label, "super"));
+            if (!strcmp(p->label, "super")) {
+                CHECK(lun == 2 && !*super_dev);
                 dprintf(1, "RMX_LP_SUPER %s entry=%u lun=2\n", name, p->number);
                 strcpy(super_dev, name);
             }
+        }
+        if (u->parts == 64) {
+            CHECK(lun == 2 && *super_dev);
+            verify_aliases(u,disk);
         }
     }
     DIR *d = opendir("/sys/class/block");
@@ -179,7 +184,7 @@ static enum guest_case check_ufs(void)
     dprintf(1, "RMX_UFS_OK devices=%u ro=1\n", count);
     if (*super_dev) {
         check_super(super_dev);
-        return DYNAMIC;
+        return info[2].parts == 64 ? DENSE : DYNAMIC;
     }
     return units == 3 ? IDLE : BASIC;
 }

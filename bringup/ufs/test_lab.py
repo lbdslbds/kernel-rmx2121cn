@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from fixture import BS, CASES, LAYOUTS, digest, lun_count, make_unit, prepare
-from qemu_lab import guest_check, OK, RELEASE
+from qemu_lab import guest_check, OK, RELEASE, trace_evidence
 from trace_check import verify_trace, verify_guard
 
 
@@ -76,6 +76,14 @@ ufs_exec_scsi_cmd slot 2, lun 0x1, opcode 0x88
 
 
 class Evidence(unittest.TestCase):
+    def test_replay_evidence_strips_noise_and_retains_every_command(self):
+        console = ("unrelated output\n[5] RMX_UFS_GUARD init-flag idn=01\n"
+                   "[5] RMX_UFS_GUARD query-denied op=04 idn=0d\n")
+        proof = trace_evidence("header\n" + TRACE.replace("ufs_exec", "123: ufs_exec"), console)
+        self.assertEqual(proof["controller"], TRACE.splitlines())
+        self.assertEqual(verify_trace("\n".join(proof["controller"])), verify_trace(TRACE))
+        self.assertEqual(verify_guard("\n".join(proof["guard"]),1), verify_guard(console,1))
+
     def test_guard_must_agree_with_controller(self):
         log = "RMX_UFS_GUARD init-flag idn=01\nRMX_UFS_GUARD query-denied op=04 idn=03"
         self.assertEqual(verify_guard(log, 1)["blocked_write_attributes"], {"03": 1})
