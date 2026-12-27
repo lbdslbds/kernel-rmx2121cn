@@ -134,18 +134,57 @@ def inspect(stream, device_size, include_signatures=False):
         if include_signatures:
             for part in primary["partitions"]:
                 offset = part["extents"][0]["physical_sector"] * SECTOR
-                part["signature"] = filesystem_signature(read_raw(stream, offset + 1024, 60))
+                sb = read_raw(stream, offset + 1024, 88)
+                part["signature"] = filesystem_signature(sb)
+                if part["signature"] == "erofs":
+                    features, algs, extra = struct.unpack_from("<IHH", sb, 80)
+                    part["erofs"] = dict(block_bits=sb[12], extra_devices=extra,
+                                         compression_mask=algs if features & 2 else None)
         inventory.append(primary)
     return dict(block_size=block, metadata_bytes=end, copies_verified=True, slots=inventory)
 
 
-def audit_path(path):
+def first_stage(rows, partitions):
+    """Compare typed logical mounts by source name. Ignore later bind mounts."""
+    choices = {}
+    for line in rows:
+        fields = line.split("#", 1)[0].split()
+        if len(fields) < 5:
+            continue
+        source, target, fs, mount, fs_mgr = fields[:5]
+        flags = set(fs_mgr.split(","))
+        if not {"logical", "first_stage_mount"} <= flags:
+            continue
+        modes = set(mount.split(","))
+        require("ro" in modes and "rw" not in modes, "unexpected writable logical mount")
+        key = (source, fs)
+        require(key not in choices, "ambiguous first-stage source and type")
+        choices[key] = (target, any(f == "avb" or f.startswith("avb=") for f in flags))
+    found = [choices.get((p["name"], p["signature"])) for p in partitions]
+    targets = {row[0] for row in found if row}
+    return dict(matches=sum(bool(x) for x in found), unique_targets=len(targets),
+                missing_sources=len({key[0] for key in choices} - {p["name"] for p in partitions}),
+                matching_avb_directives=sum(1 for x in found if x and x[1]),
+                verified_boot_tested=False)
+
+
+def audit_path(path, fstabs=()):
     require(stat.S_ISREG(path.stat().st_mode) and not path.is_symlink(), "expected raw regular file")
     with path.open("rb") as f:
         st = os.fstat(f.fileno())
         require(stat.S_ISREG(st.st_mode), "expected raw regular file")
         report = inspect(f, st.st_size, True)
     for s in report["slots"]:
+        if fstabs:
+            s["first_stage"] = [first_stage(f.read_text(encoding="utf-8").splitlines(), s["partitions"])
+                                for f in fstabs]
+        erofs = [p["erofs"] for p in s["partitions"] if "erofs" in p]
+        if erofs:
+            s["erofs"] = dict(block_bits=sorted({e["block_bits"] for e in erofs}),
+                              extra_devices=sum(e["extra_devices"] for e in erofs),
+                              legacy_layouts=sum(e["compression_mask"] is None for e in erofs),
+                              compression_masks=sorted({e["compression_mask"] for e in erofs
+                                                        if e["compression_mask"] is not None}))
         s["signatures"] = dict(Counter(p["signature"] for p in s["partitions"]))
         s["max_extents_per_partition"] = max(len(p["extents"]) for p in s["partitions"])
         s["partition_count"] = len(s.pop("partitions"))
@@ -156,4 +195,6 @@ def audit_path(path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("super_image", type=Path)
-    print(json.dumps(audit_path(parser.parse_args().super_image), indent=2))
+    parser.add_argument("--fstab", action="append", type=Path, default=[])
+    args = parser.parse_args()
+    print(json.dumps(audit_path(args.super_image, args.fstab), indent=2))

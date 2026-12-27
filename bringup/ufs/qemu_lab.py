@@ -97,8 +97,8 @@ def guest_check(log, units):
                 shell_uid=2000, high_speed_dummy_usb=True, authenticated=True)
 
 
-def run_case(case, kernel, tools):
-    print(f"=== {case} ===", flush=True)
+def run_case(case, kernel, tools, thread="multi"):
+    print(f"=== {case} / TCG {thread} ===", flush=True)
     with tempfile.TemporaryDirectory(prefix="ufs-lab-") as tmp_name:
         tmp = Path(tmp_name)
         media = tmp / "media"
@@ -109,7 +109,7 @@ def run_case(case, kernel, tools):
         events = tmp / "events"
         events.write_text("ufs_exec_scsi_cmd\nufs_exec_query_cmd\n")
         log = tmp / "console"
-        cmd = ["qemu-system-aarch64", "-machine", "virt,gic-version=3,highmem=off", "-accel", "tcg",
+        cmd = ["qemu-system-aarch64", "-machine", "virt,gic-version=3,highmem=off", "-accel", "tcg,thread="+thread,
                "-cpu", "max", "-smp", "2", "-m", "768", "-nodefaults", "-display", "none",
                "-monitor", "none", "-serial", "stdio", "-nic", "none", "-no-reboot",
                "-kernel", str(kernel / "Image"), "-initrd", str(rd), "-append",
@@ -169,7 +169,8 @@ def run_case(case, kernel, tools):
         for u in units:
             if digest((media / f"lun{u['lun']}.raw").read_bytes()) != u["sha256"]:
                 raise ValueError("backing image changed")
-        return dict(case=case, media=units, guest=proof, trace=commands, backing_unchanged=True)
+        return dict(case=case, media=units, guest=proof, trace=commands, backing_unchanged=True,
+                    tcg_thread=thread, vcpus=2)
 
 
 def verify_mappings(log, info):
@@ -203,13 +204,26 @@ def main():
     config = (args.kernel / "final.config").read_text().splitlines()
     if not all(f"CONFIG_{option}=y" in config for option in ("BLK_DEV_DM", "EROFS_FS", "EROFS_FS_ZIP", "EXT4_FS")):
         raise ValueError("missing lab logical volume or filesystem support")
+    # The previously observed dummy UDC completion failure followed disk reads.
+    # Keep the original two-vCPU multithreaded path, repeat fresh guest boots,
+    # and run controls with the same guest CPUs on a single TCG thread.
     tests = [run_case(case, args.kernel, args.tools) for case in (LP_CASE, *CASES)]
+    repeats = []
+    for thread, rounds in (("multi", 4), ("single", 1)):
+        for index in range(rounds):
+            for case in ("primary-damaged", "intact", LP_CASE):
+                item = run_case(case, args.kernel, args.tools, thread)
+                repeats.append(dict(case=case, round=index+1, tcg_thread=thread, vcpus=item["vcpus"],
+                                    verified_devices=item["guest"]["verified_devices"],
+                                    trace=item["trace"], backing_unchanged=item["backing_unchanged"],
+                                    authenticated=item["guest"]["authenticated"],
+                                    logical_partitions_checked="logical_partitions" in item["guest"]))
     report = dict(passed=True, kernel_sha256=image_hash, kernel_revision=args.revision,
                   source_commit=ACK, kernel_release=RELEASE, qemu=version,
                   test_revision=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
                   init_sha256=digest((args.tools / "init").read_bytes()), synthetic_only=True,
                   physical_usb_tested=False, physical_ufs_tested=False, platform_drivers_executed=False,
-                  controller="QEMU PCI UFS", tests=tests)
+                  controller="QEMU PCI UFS", tests=tests, cold_boot_rechecks=repeats)
     args.out.write_text(json.dumps(report, indent=2) + "\n")
 
 

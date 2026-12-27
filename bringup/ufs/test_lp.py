@@ -4,10 +4,43 @@ import unittest
 
 from fixture import LP_CASE, BS, make_unit
 from lp_fixture import META_BYTES, MIB, PARTS, PAGE, SIZE, SLOT, metadata
-from lp_layout import checksum, inspect, parse_slot
+from lp_layout import checksum, first_stage, inspect, parse_slot
+from qemu_lab import verify_mappings
 
 
 class LogicalPartitions(unittest.TestCase):
+    def test_reject_missing_guest_evidence(self):
+        info = {"volumes": [dict(name=name, filesystem=kind, image_sha256=str(i)*64,
+                                 file_sha256=str(i+2)*64, extent_count=len(starts))
+                            for i, (name, kind, _, starts) in enumerate(PARTS)]}
+        log = "RMX_LP_OK metadata=verified volumes=2 ro=1\n"
+        for i, v in enumerate(info["volumes"]):
+            log += (f"RMX_LP_DENIED dm-{i} pwrite=EPERM\nRMX_UFS_HASH dm-{i} {v['image_sha256']}\n"
+                    f"RMX_LP_MOUNT {v['name']} {v['filesystem']} extents={v['extent_count']} ro=1\n")
+        log += ("RMX_LP_ADB_BEGIN\n2000\ndm-0:ro:denied\ndm-1:ro:denied\n"
+                + "".join(f"{v['file_sha256']}  /{v['name']}/probe.bin\n" for v in info["volumes"])
+                + "LP_DONE\n")
+        verify_mappings(log, info)
+        for token in ("EPERM", "dm-1:ro:denied", "extents=5", "metadata=verified", "3"*64, "0"*64):
+            with self.assertRaises(ValueError):
+                verify_mappings(log.replace(token, "bad"), info)
+
+    def test_first_stage_does_not_count_bind_or_fallback_twice(self):
+        rows = ["system /system erofs ro wait,logical,first_stage_mount,avb=vbmeta_system",
+                "system /system ext4 ro wait,logical,first_stage_mount",
+                "example /mnt/vendor/example ext4 ro logical,nofail,first_stage_mount",
+                "/mnt/vendor/example /example none ro,bind wait,nofail"]
+        partitions = [dict(name="system", signature="erofs"), dict(name="example", signature="ext4")]
+        result = first_stage(rows, partitions)
+        self.assertEqual(result["matches"], 2)
+        self.assertEqual(result["matching_avb_directives"], 1)
+        self.assertEqual(result["unique_targets"], 2)
+        self.assertFalse(result["verified_boot_tested"])
+        with self.assertRaises(ValueError):
+            first_stage(rows + rows[:1], partitions)
+        with self.assertRaises(ValueError):
+            first_stage([rows[0].replace(" ro ", " rw ")], partitions)
+
     def test_geometry_and_fragment_order(self):
         meta = metadata()
         report = inspect(io.BytesIO(meta), SIZE)
