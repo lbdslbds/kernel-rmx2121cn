@@ -9,6 +9,11 @@ layout="${RMX_FDT_LAYOUT:-}"
 gadget_lab="${RMX_USB_GADGET_LAB:-0}"
 device="${RMX_USB_DEVICE:-0}"
 ufs_lab="${RMX_UFS_LAB:-0}"
+observe="${RMX_UFS_OBSERVE:-0}"
+case "$observe:$device:$ufs_lab" in
+  0:*|1:1:0) ;;
+  *) echo 'The optional UFS snapshot requires the phone USB build without storage' >&2; exit 2 ;;
+esac
 case "$ufs_lab:$gadget_lab:$device:$layout:${RMX_MIRROR_CONSOLE:-0}" in
   0:*) ;;
   1:1:0::0) ;;
@@ -30,6 +35,8 @@ case "$gadget_lab:$layout" in
 esac
 if [[ "$ufs_lab" == 1 ]]; then
   artifact_root="$project_dir/artifacts/minimal-ack-ufs-lab"
+elif [[ "$observe" == 1 ]]; then
+  artifact_root="$project_dir/artifacts/minimal-ack-ufs-observe"
 fi
 diagnostics="$artifact_root/diagnostics"
 kernel_outputs="$artifact_root/kernel"
@@ -126,6 +133,9 @@ if [[ -n "$layout" ]]; then
   sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-rmx2121-layout-'"$layout"'"/' "$diagnostics/requested.config"
   if [[ "$device" == 1 ]]; then
     sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-rmx2121-usb-device"/' "$diagnostics/requested.config"
+    if [[ "$observe" == 1 ]]; then
+      sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-rmx2121-ufs-observe"/' "$diagnostics/requested.config"
+    fi
     bash "$project_dir/bringup/usb-gadget/build-fdt-check.sh" "$source_dir" "$diagnostics"
   fi
 fi
@@ -192,6 +202,9 @@ if [[ -n "$layout" ]]; then
     done
     rm "$source_dir/arch/arm64/kernel/rmx2121-usb-device-fdt.h"
     rm "$source_dir/drivers/watchdog/rmx-inherited.c"
+    if [[ "$observe" == 1 ]]; then
+      rm "$source_dir/"arch/arm64/kernel/rmx2121-ufs-handoff-{fdt,readout,policy}.h
+    fi
   fi
   rm "$source_dir/"arch/arm64/kernel/rmx2121-layout{,-data}.h
   if [[ "$layout" == phone-usb-probe ]]; then
@@ -210,7 +223,7 @@ NOT an Android-compatible kernel. NOT a phone boot image. DO NOT FLASH.
 The build manifest records the enabled footprint of this variant.
 No phone testing is performed or authorized by this workflow.
 EOF
-python3 - "$kernel_outputs" "$diagnostics" "$layout" "$gadget_lab" "$device" "$ufs_lab" <<'PY'
+python3 - "$kernel_outputs" "$diagnostics" "$layout" "$gadget_lab" "$device" "$ufs_lab" "$observe" <<'PY'
 import gzip, hashlib, json, pathlib, re, struct, sys
 out, diag = map(pathlib.Path, sys.argv[1:3])
 layout = sys.argv[3]
@@ -224,6 +237,8 @@ if sys.argv[5] == "1":
     expected = "6.18.33-rmx2121-usb-device"
 if sys.argv[6] == "1":
     expected = "6.18.33-rmx2121-ufs-lab"
+if sys.argv[7] == "1":
+    expected = "6.18.33-rmx2121-ufs-observe"
 assert release == expected, release
 image = (out / 'Image').read_bytes()
 assert len(image) >= 64 and image[56:60] == b'ARMd'
@@ -244,6 +259,10 @@ manifest = {'schema_version': 1, 'not_for_flashing': True, 'phone_boot_tested': 
             'toolchain_policy': target['toolchain_policy']}
 if layout:
     manifest['measured_fdt_layout'] = json.loads((diag / 'measured-fdt-inputs.json').read_text())
+if sys.argv[7] == "1":
+    assert manifest["measured_fdt_layout"]["ufs_prerequisite_snapshot_only"]
+    manifest.update(ufs_prerequisite_snapshot_only=True, physical_ufs_tested=False,
+                    storage_stack_enabled=False)
 if gadget_lab:
     manifest['usb_gadget_lab'] = True
 if sys.argv[6] == "1":

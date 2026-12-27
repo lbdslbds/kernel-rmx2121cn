@@ -1,0 +1,56 @@
+name: MT6885 UFS handoff observation build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  observation:
+    name: Check USB and watchdog with storage disabled
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      RMX_FDT_LAYOUT: phone-usb-probe
+      RMX_USB_DEVICE: "1"
+      RMX_MIRROR_CONSOLE: "1"
+      RMX_UFS_OBSERVE: "1"
+      JOBS: "4"
+      LC_ALL: C.UTF-8
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install build and host test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y bc bison build-essential clang flex git gzip libelf-dev libssl-dev lld llvm gcc-mingw-w64-x86-64-posix device-tree-compiler
+      - name: Exercise observation policy with mock clock and rail readings
+        run: |
+          gcc -Wall -Wextra -Werror -O2 bringup/ufs/test-handoff.c -o "$RUNNER_TEMP/check-handoff"
+          "$RUNNER_TEMP/check-handoff"
+          python3 -B -m unittest discover -s bringup/ufs -v
+          python3 -B -m unittest discover -s bringup/usb-gadget
+      - name: Build the isolated observation kernel and matching libfdt checker
+        run: |
+          mkdir -p artifacts/boot-contract/memory
+          python3 bringup/mt6885/replay-memory.py --reservations-only \
+            --probe-log bringup/mt6885/memblock-probe-20261209.txt --require-probe-match \
+            --out artifacts/boot-contract/memory/model.json
+          bash scripts/build-minimal-ack.sh
+          kernel=artifacts/minimal-ack-ufs-observe/kernel
+          (cd "$kernel" && sha256sum -c SHA256SUMS)
+          for symbol in mtu3_probe mtk_tphy_probe rmx_mtu3_allowed rmx_rgu_probe rgu_ping rmx_ufs_publish rmx_ufs_handoff_show; do
+            grep -w "$symbol" "$kernel/System.map"
+          done
+          if grep -E 'CONFIG_(BLOCK|SCSI|SCSI_UFSHCD|PCI|PHY_MTK_UFS|SCSI_UFS_MEDIATEK|MMC|DEVMEM|USB_STORAGE)=[ym]' "$kernel/final.config"; then exit 1; fi
+          if grep -Ew 'ufshcd_init|ufs_mtk_probe|ufs_mtk_phy_probe|sd_probe' "$kernel/System.map"; then exit 1; fi
+          python3 bringup/mt6885/build-relocation-probe.py --image "$kernel/Image" \
+            --manifest "$kernel/build-manifest.json" --out artifacts/observation-relocation
+          cd artifacts/minimal-ack-ufs-observe/diagnostics
+          sha256sum check-phone-fdt.exe measured-fdt-inputs.json config-verification-after-build.json > HOST-SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rmx2121-ufs-observe-${{ github.run_id }}
+          path: artifacts/
+          retention-days: 14

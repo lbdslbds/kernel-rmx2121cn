@@ -29,6 +29,9 @@ def main():
     inputs = INPUTS
     mirror = os.environ.get("RMX_MIRROR_CONSOLE", "0") == "1"
     device = os.environ.get("RMX_USB_DEVICE", "0") == "1"
+    observe = os.environ.get("RMX_UFS_OBSERVE", "0") == "1"
+    if observe and not device:
+        raise ValueError("UFS observation requires the existing USB diagnostic handoff")
     if device and (args.mode != "phone-usb-probe" or not mirror):
         raise ValueError("Device mode requires the mirrored phone diagnostic")
     ram = Path("fs/pstore/ram.c")
@@ -49,6 +52,10 @@ def main():
         wdt = Path("drivers/watchdog/rmx-inherited.c")
         make = wdt.with_name("Makefile")
         inputs += (device_header, *drivers, wdt, make)
+        if observe:
+            handoff = {SETUP.with_name("rmx2121-ufs-" + name): HERE.parent / "ufs" / name
+                       for name in ("handoff-fdt.h", "handoff-readout.h", "handoff-policy.h")}
+            inputs += tuple(handoff)
 
     def git(*command):
         return subprocess.check_output(["git", "-C", str(source), *command])
@@ -86,6 +93,12 @@ def main():
             shutil.copyfile(HERE / "inherited-watchdog.c", source / wdt)
             (source / make).write_bytes(original_make + b"\nobj-$(CONFIG_WATCHDOG_CORE) += rmx-inherited.o\n")
             new = "#define RMX_USB_DEVICE 1\n" + new
+            if observe:
+                for dest, original_header in handoff.items():
+                    if (source / dest).exists():
+                        raise ValueError("Unexpected handoff source")
+                    shutil.copyfile(original_header, source / dest)
+                new = "#define RMX_UFS_OBSERVE 1\n" + new
         setup = """	if (dt_virt) {
 		int error = rmx_prepare_boot_fdt(dt_virt, dt_phys);
 
@@ -115,6 +128,8 @@ def main():
         report["mirror_oem_console"] = True
     if device:
         report["usb_device_only"] = True
+    if observe:
+        report["ufs_prerequisite_snapshot_only"] = True
     if args.verify_only:
         if json.loads(target.read_bytes()) != report:
             raise ValueError("measured layout source changed during construction")

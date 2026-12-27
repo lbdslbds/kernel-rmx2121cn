@@ -166,6 +166,10 @@ static int __init rmx_pmic_read(void __iomem *base, u16 address, u16 *result)
 	return err;
 }
 
+#ifdef RMX_UFS_OBSERVE
+#include "rmx2121-ufs-handoff-readout.h"
+#endif
+
 static void __init rmx_pmic_readout(void __iomem *base, bool clocks_on)
 {
 	u32 init = readl(base + RMX_PMIF_INIT_DONE);
@@ -226,6 +230,10 @@ static void __init rmx_pmic_readout(void __iomem *base, bool clocks_on)
 		rmx_usb_port_readout();
 	else
 		pr_info("rmx-usb-port: skipped, check board, clocks, chip and rail monitors\n");
+#ifdef RMX_UFS_OBSERVE
+	/* Do not change USB admission or hold PMIF beyond this initcall. */
+	rmx_ufs_snapshot(base, chip);
+#endif
 }
 
 static int __init rmx_usb_power_readout(void)

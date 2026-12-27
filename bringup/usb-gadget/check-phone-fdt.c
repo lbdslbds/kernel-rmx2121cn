@@ -13,6 +13,7 @@ typedef uint8_t u8;
 typedef uint64_t u64;
 typedef uint64_t phys_addr_t;
 #define __init
+#define __initdata
 #define __initconst
 #define __aligned(n) __attribute__((aligned(n)))
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
@@ -55,11 +56,21 @@ int main(int argc, char **argv)
 	if (size < sizeof(struct fdt_header) || size >= sizeof(bin) ||
 	    fdt_totalsize(bin) != size || fdt_check_header(bin))
 		return 2;
+#ifdef RMX_UFS_OBSERVE
+	if (!strcmp(argv[2], "--match-ufs-only"))
+		return rmx_ufs_match_handoff(bin) ? 0 : 7;
+#endif
 	result = rmx_prepare_boot_fdt(bin, RMX_LAYOUT_FDT_PHYS);
 	if (result || !rmx_usb_handoff_matches || !rmx_usb_port_matches) {
 		fprintf(stderr, "rmx_prepare_boot_fdt: %d\n", result);
 		return 3;
 	}
+#ifdef RMX_UFS_OBSERVE
+	if (!rmx_ufs_fdt_ok) {
+		fprintf(stderr, "UFS observation disabled due to hardware mismatch\n");
+		return 7;
+	}
+#endif
 	if (rmx_validate_fdt(bin, RMX_LAYOUT_FDT_PHYS) ||
 	    !rmx_validate_fdt(bin, RMX_LAYOUT_FDT_PHYS + 8) ||
 	    !rmx_validate_fdt(rmx_tree_buffer, RMX_LAYOUT_FDT_PHYS))
