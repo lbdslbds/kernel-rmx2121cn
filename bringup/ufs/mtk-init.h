@@ -463,6 +463,7 @@ static ssize_t rmx_mtk_show(struct kobject *k, struct kobj_attribute *attr, char
 	OUT(pm_rc, rmx_pm_rc); OUT(mask, rmx_idle_mask); OUT(attention, rmx_attention);
 	M(next); M(sent); M(done); M(nop); M(set); M(polls); M(clear); M(desc); M(unit);
 	M(version); M(ocs); M(code); M(response); M(echo); M(seg); M(length); M(value); M(failure);
+	L(h8_cs); L(awake_cs);
 #undef M
 #undef L
 #undef OUT

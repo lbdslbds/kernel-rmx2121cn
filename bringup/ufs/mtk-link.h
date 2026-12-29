@@ -22,6 +22,7 @@ struct rmx_link {
 	u32 after_ce, down, up, start, live, irq, status, uic, uic_ok, op, attr, result;
 	u32 last, state, lpm, cg, pwm, connected, max_rx, max_tx, gear, rate, lanes, mode;
 	u32 ent, ext, clk_off, clk_on, cycles, gated, restored, pm_events, pm_up, line_reset;
+	u32 h8_cs, awake_cs;
 	int low_rc, high_rc, off_rc, on_rc;
 	bool ready;
 };
@@ -211,10 +212,26 @@ static inline bool rmx_mtk_uic(struct rmx_link *s, u32 op, u32 attr, u32 arg, u3
 	u32 event = op == 0x17 ? 0x40 : op == 0x18 ? 0x20 :
 		    op == 2 && attr == MTK_PA_PWR ? 0x10 : 0;
 	u32 valid = 0x400 | event | (op == 0x16 ? 0x104 : 0);
-	u32 n;
+	u32 n, cs;
 
-	MTK_REQUIRE(!s->line && !s->ready && rmx_mtk_idle(s, s->live) &&
-		    (o->rd(RMX_CS) & 0x39) == (8 | !!s->start));
+	MTK_REQUIRE(!s->line && !s->ready && rmx_mtk_idle(s, s->live));
+	cs = s->last = o->rd(RMX_CS);
+	if (op == 0x18) {
+		/* MT6885 clears DP, UTRLRDY and UTMRLRDY in Hibern8. Only
+		 * HIBER_EXIT is legal here and only after a verified ENTER
+		 * and an acknowledged reference-clock cycle. No transfer
+		 * admission or active-link check may accept this state.
+		 */
+		MTK_REQUIRE(!attr && !arg && !value && s->phase == 25 && s->live && s->start &&
+			    s->cycles < 4 && s->ent == s->cycles + 1 && s->ext == s->cycles &&
+			    s->clk_on == s->ent && s->clk_off == s->ent && s->state == 3 &&
+			    s->gated == (1U << s->ent) - 1 && s->restored == (1U << s->ext) - 1 &&
+			    s->op == 0x17 && s->h8_cs == 0x108 && s->status == s->h8_cs &&
+			    cs == s->h8_cs);
+	} else {
+		MTK_REQUIRE(s->phase < 21 || (s->phase == 21 && op == 0x17) || s->phase == 26);
+		MTK_REQUIRE(s->start ? cs == o->hcs : (cs & 0x39) == 8);
+	}
 	s->op = op;
 	s->attr = attr;
 	s->uic++;
@@ -298,6 +315,7 @@ static inline bool rmx_mtk_startup(struct rmx_link *s)
 	s->up = o->rd(RMX_CS);
 	MTK_REQUIRE((s->up == 15 || s->up == 0x10f) && rmx_mtk_state(s, 2));
 	s->start = 1;
+	o->hcs = s->up;
 	s->phase = 11;
 	MTK_REQUIRE(rmx_mtk_set(s, MTK_LCC, 0));
 	MTK_REQUIRE(rmx_mtk_get(s, MTK_SAVE, &x) && rmx_mtk_set(s, MTK_SAVE, x | 13) &&
@@ -382,9 +400,11 @@ static inline bool rmx_mtk_sleep(struct rmx_link *s)
 		    rmx_owned(o) && rmx_quiet(o, 1, 1, 0, 0) && rmx_mtk_state(s, 2));
 	s->phase = 21;
 	MTK_REQUIRE(rmx_mtk_uic(s, 0x17, 0, 0, 0) && rmx_mtk_state(s, 3));
+	s->h8_cs = o->rd(RMX_CS);
+	MTK_REQUIRE(s->h8_cs == 0x108 && s->status == s->h8_cs);
 	s->ent++;
 	s->ops->delay(1000);
-	MTK_REQUIRE(rmx_mtk_idle(s, true) && rmx_mtk_state(s, 3));
+	MTK_REQUIRE(rmx_mtk_idle(s, true) && rmx_mtk_state(s, 3) && o->rd(RMX_CS) == s->h8_cs);
 	s->phase = 22;
 	o->wr(RMX_REF, 0);
 	if (!rmx_mtk_wait(s, RMX_REF, ~0U, 0, 100)) {
@@ -416,6 +436,9 @@ static inline bool rmx_mtk_wake(struct rmx_link *s)
 	MTK_REQUIRE(rmx_mtk_idle(s, true) && rmx_mtk_state(s, 3));
 	s->phase = 25;
 	MTK_REQUIRE(rmx_mtk_uic(s, 0x18, 0, 0, 0) && rmx_mtk_state(s, 2));
+	MTK_REQUIRE(rmx_mtk_wait(s, RMX_CS, ~0U, 0x10f, 100));
+	s->awake_cs = o->rd(RMX_CS);
+	MTK_REQUIRE(s->awake_cs == 0x10f && s->awake_cs == o->hcs);
 	s->ext++;
 	s->ops->delay(1000);
 	s->phase = 26;

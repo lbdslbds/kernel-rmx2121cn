@@ -24,7 +24,8 @@ enum {
 	RESET_LOW = 1, RESET_HIGH, HCI_STUCK, CE_STUCK, CE_DISABLE, OLD_LINK,
 	EMPTY_LINK, LOST_LINK, ERROR_IRQ, GATE_STALE, OPEN_STALE, BAD_RATE,
 	BAD_STATE, POWER_STATUS, DENY_OFF, DENY_ON, MISSING_COMPLETION,
-	DENY_LANES, DENY_GEAR, UNSTABLE_XO, INJECT_LINE, FATAL_LINE, OPTIONAL_LPM
+	DENY_LANES, DENY_GEAR, UNSTABLE_XO, INJECT_LINE, FATAL_LINE, OPTIONAL_LPM,
+	H8_ACTIVE, H8_CHANGED, H8_NO_WAKE, H8_PARTIAL, H8_WRONG_OP, H8_NO_CLOCK
 };
 
 static bool power(void) { return powered; }
@@ -172,11 +173,13 @@ static void dispatch(u32 op, u32 id, u32 arg)
 	case 0x17:
 		assert(level == 2 && !id && !arg);
 		R(RMX_IS) |= 0x40;
+		R(RMX_CS) = fault == H8_ACTIVE ? 0x10f : 0x108;
 		level = 3;
 		break;
 	case 0x18:
-		assert(level == 3 && !id && !arg);
+		assert(level == 3 && R(RMX_CS) == 0x108 && !id && !arg);
 		R(RMX_IS) |= 0x20;
+		R(RMX_CS) = fault == H8_NO_WAKE ? 0x108 : fault == H8_PARTIAL ? 0x109 : 0x10f;
 		level = fault == LOST_LINK ? 4 : 2;
 		break;
 	default:
@@ -309,10 +312,19 @@ static bool run(void)
 	if (!rmx_mtk_fast(s)) return false;
 	for (u32 i = 0; i < 4; i++) {
 		if (!rmx_mtk_sleep(s)) return false;
-		assert(!R(RMX_REF) && level == 3);
+		assert(!R(RMX_REF) && level == 3 && R(RMX_CS) == 0x108 && s->h8_cs == 0x108);
 		if (fault == UNSTABLE_XO) R(RMX_REF) = 3;
+		if (fault == H8_CHANGED) R(RMX_CS) = 0x10f;
+		if (fault == H8_NO_CLOCK) s->clk_off = 0;
+		if (fault == H8_WRONG_OP) {
+			R(RMX_REF) = 3;
+			s->clk_on++;
+			s->phase = 25;
+			return rmx_mtk_set(s, MTK_SAVE, 13);
+		}
 		if (!rmx_mtk_wake(s)) return false;
-		assert(R(RMX_REF) == 3 && level == 2 && s->cycles == i + 1);
+		assert(R(RMX_REF) == 3 && level == 2 && s->cycles == i + 1 &&
+		       R(RMX_CS) == 0x10f && s->awake_cs == 0x10f);
 	}
 	return s->gated == 15 && s->restored == 15 && s->uic == s->uic_ok && s->gear == 3 &&
 	       s->pin && s->disabled && s->pulse && s->start && s->mode == 17 && s->phase == 20;
@@ -336,6 +348,16 @@ int main(void)
 	assert(run());
 	reset(0, OPTIONAL_LPM);
 	assert(run());
+	for (u32 i = H8_ACTIVE; i <= H8_NO_CLOCK; i++) {
+		reset(0, i);
+		assert(!run() && link_state.line && !link_state.ready && !link_state.cycles);
+		if (i == H8_ACTIVE) assert(!notify_off);
+		if (i == H8_CHANGED || i == H8_WRONG_OP || i == H8_NO_CLOCK)
+			assert(link_state.op == 0x17 && dispatch_count == 46);
+		if (i == H8_NO_WAKE || i == H8_PARTIAL)
+			assert(link_state.op == 0x18 && dispatch_count == 47);
+	}
+	printf("Hibern8: 6 invalid state and wake sequences rejected\n");
 	reset(0, 0);
 	assert(run());
 	commands = dispatch_count;
