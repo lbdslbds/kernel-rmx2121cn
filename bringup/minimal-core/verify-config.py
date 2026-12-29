@@ -45,6 +45,7 @@ def main():
     parser.add_argument("--usb-device", action="store_true")
     parser.add_argument("--ufs-lab", action="store_true")
     parser.add_argument("--ufs-ro", action="store_true")
+    parser.add_argument("--ro-sim", action="store_true")
     args = parser.parse_args()
     report = {"schema_version": 1, "passed": False, "errors": [],
               "not_for_flashing": True, "phone_boot_tested": False}
@@ -121,7 +122,10 @@ def main():
                          "PCI", "SCSI_UFSHCD_PLATFORM", "PHY_MTK_UFS", "SCSI_UFS_MEDIATEK",
                          "IOMMU_SUPPORT", "BLK_DEV_MD", "DM_INIT", "DM_CRYPT", "DM_SNAPSHOT",
                          "DM_VERITY", "EXT4_FS", "SCSI_SCAN_ASYNC", "RMX_SDB_DIAGNOSTIC")
-            if (not args.usb_device or args.usb_gadget_lab or
+            if args.ro_sim:
+                forbidden = tuple(k for k in forbidden if k != "PCI") + ("SCSI_UFSHCD_PCI",)
+                required += ("PCI", "PCI_HOST_GENERIC", "PCI_MSI", "USB_DUMMY_HCD")
+            if (args.usb_device == args.ro_sim or args.usb_gadget_lab != args.ro_sim or
                     any(actual.get("CONFIG_" + n) != "y" for n in required) or
                     any(actual.get("CONFIG_" + n, "n") != "n" for n in forbidden)):
                 report["errors"].append("Unexpected read-only UFS host selection")
@@ -129,6 +133,8 @@ def main():
             report["errors"].append("Unexpected block I/O support")
         if args.ufs_ro and args.ufs_lab:
             report["errors"].append("Physical and emulated storage cannot coexist")
+        if args.ro_sim and not args.ufs_ro:
+            report["errors"].append("Missing simulated read-only UFS policy")
         if selected_mtk != expected_mtk:
             report["errors"].append({"expected_mediatek_named_symbols": expected_mtk,
                                      "enabled_mediatek_named_symbols": selected_mtk})

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run the exact ARM64 init and a separate test-only USB host on disposable PCI UFS media."""
 import argparse
+from collections import Counter
 import gzip
 import hashlib
 import json
@@ -14,6 +15,7 @@ import time
 
 import fixture
 import lp_fixture
+from trace_check import COMMAND
 from qemu_lab import archive_entries, make_newc, inspect_newc, kernel_check, verify_trace, verify_guard
 
 LAB_REV = "043ddb17acf9d265510e33d4bc0b2961b981319f"
@@ -90,7 +92,31 @@ def make_rd(tmp, tools, negative, plan):
     (tmp/"rd.gz").write_bytes(gzip.compress(rd,compresslevel=3))
 
 
-def exercise(kernel, tools, negative, threading):
+def verify_queue(s, events, negative):
+    counts = Counter()
+    for line in events.splitlines():
+        require("ufs_exec_query_cmd" not in line,"unexpected management command")
+        if "ufs_exec_scsi_cmd" in line:
+            match = COMMAND.search(line)
+            require(match and "slot 0," in line, "unknown slot or trace")
+            lun, op = (int(x,16) for x in match.groups())
+            require(lun==2 and op in {0,3,0x12,0x25,0x5a,0x9e,0x28,0x88}, "unexpected LUN/opcode")
+            counts[f"{lun:02x}:{op:02x}"] += 1
+    stages = [{key:int(value) for key,value in (pair.split("=") for pair in row.split()[1:])}
+              for row in s.splitlines() if row.startswith("RMXRO1 ")]
+    require([st["step"] for st in stages] == ([1,2,3,9] if negative else [1,2,3,4,5,5,9]), "kernel steps")
+    for st in stages:
+        require(not any(st[k] for k in ("err","fault","denied","bad","rescue")) and
+                st["issued"]==st["done"]==st["irqs"],"unbalanced completion")
+    last = stages[-1]
+    require(last["done"]==sum(counts.values()) and last["stopped"]==1 and not last["owned"] and
+            last["pgpt"]>=11 and last["plp"]==6 and (last["psystem"]==0 if negative else
+            last["psystem"]>=1024) and counts["02:12"] and counts["02:28"]+counts["02:88"],
+            "invalid final counter or command trace")
+    return dict(scsi_lun_opcode=dict(counts),queries={},media_write_commands=0),stages
+
+
+def exercise(kernel, tools, negative, threading, guarded=False):
     with tempfile.TemporaryDirectory(prefix="ro-lab-") as directory:
         tmp = Path(directory)
         plan, units, objects, gpt = build_media(tmp,negative)
@@ -127,8 +153,12 @@ def exercise(kernel, tools, negative, threading):
         require(s.count(ok)==1 and not any(x in s for x in ("RMX_TEST_FAIL","Kernel panic","Call trace:",
                 "WARNING: CPU","Oops:","I/O error, dev","LEAK")),"incomplete or unsafe guest")
         require("gpt="+gpt in s and "private\nrejected\nEND1" in s, "ordered input and GPT")
-        trace = verify_trace((tmp/"trace").read_text(errors="replace"),3)
-        guard = verify_guard(s,trace["queries"]["set_flag"])
+        events = (tmp/"trace").read_text(errors="replace")
+        if guarded:
+            trace,guard = verify_queue(s,events,negative)
+        else:
+            trace = verify_trace(events,3)
+            guard = verify_guard(s,trace["queries"]["set_flag"])
         for i,u in enumerate(units):
             require(checksum((tmp/"media"/f"lun{i}.raw").read_bytes())==u["sha256"],"changed backing")
         result = dict(negative=negative,threading=threading,backing_unchanged=True,trace=trace,guard=guard,
@@ -155,11 +185,22 @@ if __name__ == "__main__":
     parser.add_argument("kernel",type=Path)
     parser.add_argument("tools",type=Path)
     parser.add_argument("out",type=Path)
+    parser.add_argument("--guarded",action="store_true")
     args = parser.parse_args()
-    require(kernel_check(args.kernel,LAB_REV)==LAB_SHA,"unexpected lab image")
-    tests = [exercise(args.kernel,args.tools,bad,mode)
+    if args.guarded:
+        m = json.loads((args.kernel/"build-manifest.json").read_bytes())
+        LAB_SHA = checksum((args.kernel/"Image").read_bytes())
+        LAB_REV = m["build_definitions_commit"]
+        require(m["simulated_ro_host"] and m["storage_policy"]["simulated"] and
+                m["kernel_release"]=="6.18.33-rmx2121-ro-sim" and
+                LAB_SHA==m["files"]["Image"]["sha256"] and not m.get("measured_fdt_layout"),
+                "not the isolated PCI simulation")
+    else:
+        require(kernel_check(args.kernel,LAB_REV)==LAB_SHA,"unexpected lab image")
+    tests = [exercise(args.kernel,args.tools,bad,mode,args.guarded)
              for bad,mode in ((False,"single"),(True,"single"),(False,"multi"))]
     result = dict(lab_revision=LAB_REV,kernel_sha256=LAB_SHA,simulated=True,
                   init_sha256=checksum((args.tools/"init").read_bytes()),tests=tests,
-                  real_mmio_tested=False,phone_driver_tested=False,stage_control="RAM sink",passed=True)
+                  real_mmio_tested=False,phone_driver_tested=False,guarded_queue=args.guarded,
+                  stage_control="PCI UFS" if args.guarded else "RAM sink",passed=True)
     args.out.write_text(json.dumps(result,indent=2)+"\n")

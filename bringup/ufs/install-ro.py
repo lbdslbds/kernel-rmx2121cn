@@ -111,12 +111,18 @@ def main():
     p.add_argument("source", type=Path)
     p.add_argument("record", type=Path)
     p.add_argument("--restore", action="store_true")
+    p.add_argument("--qemu", action="store_true")
     args = p.parse_args()
     base = {n: subprocess.check_output(["git", "-C", args.source, "show", "HEAD:" + n]) for n in PINS}
     outputs = generate(base)
+    if args.qemu:
+        from ro_sim import simulate
+        outputs = simulate(outputs, once)
     record = dict(before=PINS, after={n: sha(b) for n, b in outputs.items()},
                   host="rmx-ufshcd-ro", queue_depth=1, dma_bits=32,
                   lun=2, hci_version="2.0", management=False, media_writes=False)
+    if args.qemu:
+        record.update(host="rmx-virtual-ufs", simulated=True)
     for name, data in outputs.items():
         dest = args.source / name
         expected = data if args.restore else base.get(name)

@@ -13,6 +13,11 @@ observe="${RMX_UFS_OBSERVE:-0}"
 hci="${RMX_UFS_HCI_OBSERVE:-0}"
 sdb="${RMX_UFS_SDB:-0}"
 ro="${RMX_UFS_RO:-0}"
+sim="${RMX_RO_SIM:-0}"
+case "$sim:$ro:$device:$gadget_lab:$ufs_lab:$layout" in
+  0:*|1:0:0:1:0:) ;;
+  *) echo 'The isolated PCI simulation may only use the USB gadget lab' >&2; exit 2 ;;
+esac
 case "$ro:$sdb:$hci" in
   0:*|1:0:1) ;;
   *) echo 'Read-only UFSHCD must run without the standalone reader and with both observers' >&2; exit 2 ;;
@@ -48,7 +53,9 @@ case "$gadget_lab:$layout" in
   1:) artifact_root="$project_dir/artifacts/minimal-ack-usb-gadget" ;;
   *) printf '%s\n' 'The USB gadget lab uses its own QEMU build without a board FDT.' >&2; exit 2 ;;
 esac
-if [[ "$ufs_lab" == 1 ]]; then
+if [[ "$sim" == 1 ]]; then
+  artifact_root="$project_dir/artifacts/minimal-ack-ro-sim"
+elif [[ "$ufs_lab" == 1 ]]; then
   artifact_root="$project_dir/artifacts/minimal-ack-ufs-lab"
 elif [[ "$ro" == 1 ]]; then
   artifact_root="$project_dir/artifacts/minimal-ack-ufs-ro"
@@ -137,6 +144,13 @@ if [[ "$gadget_lab" == 1 ]]; then
   verify_flags+=(--usb-gadget-lab)
   fragments=("$project_dir/bringup/usb-gadget/lab.config")
   suffix="usb-gadget-lab"
+  if [[ "$sim" == 1 ]]; then
+    verify_flags+=(--ufs-ro --ro-sim)
+    fragments+=("$project_dir/bringup/ufs/ro.config" "$project_dir/bringup/ufs/ro-sim.config")
+    suffix=ro-sim
+    ro_policy=("$project_dir/bringup/ufs/install-ro.py" "$source_dir" "$diagnostics/ro-inputs.json" --qemu)
+    python3 "${ro_policy[@]}"
+  fi
   if [[ "$ufs_lab" == 1 ]]; then
     verify_flags+=(--ufs-lab)
     fragments+=("$project_dir/bringup/ufs/lab.config")
@@ -221,6 +235,9 @@ git -C "$source_dir" status --porcelain > "$diagnostics/source-status-after.txt"
 if [[ "$ufs_lab" == 1 ]]; then
   python3 "${policy[@]}" --verify-and-restore
 fi
+if [[ "$sim" == 1 ]]; then
+  python3 "${ro_policy[@]}" --restore
+fi
 if [[ "$ro" == 1 ]]; then
   python3 "${ro_policy[@]}" --restore
   git -C "$source_dir" status --porcelain > "$diagnostics/source-status-after-ro.txt"
@@ -273,7 +290,7 @@ NOT an Android-compatible kernel. NOT a phone boot image. DO NOT FLASH.
 The build manifest records the enabled footprint of this variant.
 No phone testing is performed or authorized by this workflow.
 EOF
-python3 - "$kernel_outputs" "$diagnostics" "$layout" "$gadget_lab" "$device" "$ufs_lab" "$observe" "$hci" "$sdb" "$ro" <<'PY'
+python3 - "$kernel_outputs" "$diagnostics" "$layout" "$gadget_lab" "$device" "$ufs_lab" "$observe" "$hci" "$sdb" "$ro" "$sim" <<'PY'
 import gzip, hashlib, json, pathlib, re, struct, sys
 out, diag = map(pathlib.Path, sys.argv[1:3])
 layout = sys.argv[3]
@@ -295,6 +312,8 @@ if sys.argv[9] == "1":
     expected = "6.18.33-rmx2121-ufs-sdb"
 if sys.argv[10] == "1":
     expected = "6.18.33-rmx2121-ufs-ro"
+if sys.argv[11] == "1":
+    expected = "6.18.33-rmx2121-ro-sim"
 assert release == expected, release
 image = (out / 'Image').read_bytes()
 assert len(image) >= 64 and image[56:60] == b'ARMd'
@@ -337,6 +356,9 @@ elif sys.argv[7] == "1":
                     storage_stack_enabled=False)
 if gadget_lab:
     manifest['usb_gadget_lab'] = True
+if sys.argv[11] == "1":
+    manifest.update(simulated_ro_host=True, physical_ufs_tested=False,
+                    storage_policy=json.loads((diag / "ro-inputs.json").read_bytes()))
 if sys.argv[6] == "1":
     manifest.update(ufs_lab=True, physical_ufs_tested=False, mediatek_ufs_link_only=True)
     manifest["ufs_submission_policy"] = json.loads((diag / "ufs-policy.json").read_bytes())

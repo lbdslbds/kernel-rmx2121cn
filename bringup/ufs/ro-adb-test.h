@@ -2,6 +2,21 @@
 // Included only in the separate dummy USB host, never in the phone init.
 #include <sys/mount.h>
 
+#ifdef RMX_RO_REAL_QUEUE
+#define LAB_RELEASE "6.18.33-rmx2121-ro-sim"
+static void status_line(void)
+{
+    char line[1024];
+    FILE *fp = fopen("/sys/kernel/rmx_ro","re");
+    CHECK(fp && fgets(line,sizeof(line),fp));
+    fclose(fp);
+    dprintf(1,"%s",line);
+}
+#else
+#define LAB_RELEASE "6.18.33-rmx2121-ufs-lab"
+static void status_line(void) {}
+#endif
+
 static int ro_exercise(void)
 {
     static const char token[] = "0102030405060708090a0b0c0d0e0f10";
@@ -11,7 +26,10 @@ static int ro_exercise(void)
     int negative = !access("/invalid-metadata",F_OK);
     // Existing PCI lab kernel has its own SCSI/management filter. Supply
     // only a stage-write sink, not any simulated block nodes or data.
+#ifndef RMX_RO_REAL_QUEUE
     CHECK(!mount("/simulated","/sys/kernel",NULL,MS_BIND,NULL));
+#endif
+    status_line();
     snprintf(cmd,sizeof(cmd),"shell:id -u; uname -r; cat /proof/1; "
              "test ! -r /ufs.plan && test ! -w /sys/kernel/rmx_ro_step && test -w /proof/request "
              "&& echo private; echo '5 %s %s' > /proof/request; "
@@ -20,7 +38,7 @@ static int ro_exercise(void)
              token,nonce,nonce,nonce);
     previous = followup(previous,cmd,"END1\n",reply,sizeof(reply));
     dprintf(1,"%s",reply);
-    CHECK(!strcmp(reply,"2000\n6.18.33-rmx2121-ufs-lab\nRMXMAP1 step=1\nready=1\nprivate\nrejected\nEND1\n"));
+    CHECK(!strcmp(reply,"2000\n" LAB_RELEASE "\nRMXMAP1 step=1\nready=1\nprivate\nrejected\nEND1\n"));
     const int stages[] = {2,3,4,5,6,9};
     for (unsigned i=0; i<sizeof(stages)/sizeof(stages[0]); i++) {
         int s = stages[i];
@@ -35,6 +53,7 @@ static int ro_exercise(void)
                  s,token,nonce,s,s,extra);
         previous = followup(previous,cmd,"ENDX\n",reply,sizeof(reply));
         dprintf(1,"%s",reply);
+        status_line();
         if (negative && s == 4) {
             CHECK(strstr(reply,"RMXFAIL1 step=4 ") && strstr(reply,"cleanup=0 mapped=0 mounted=0"));
             CHECK(access("/dev/dm-0",F_OK) && access("/system_root",F_OK));
