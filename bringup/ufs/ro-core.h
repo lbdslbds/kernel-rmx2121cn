@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * MT6885 short-lived, cabled, firmware-initialized link. This is included
+ * MT6885 short-lived, cabled, inherited or independently restarted link.
+ * The selection is fixed at build time. This is included
  * inside the pinned ufshcd.c only for the isolated read-only phone build.
  * All data use the host's queuecommand, UPIU, DMA mapper, single doorbell,
  * completion, SCSI midlayer and sd. No private READ implementation.
@@ -27,7 +28,7 @@ struct rmx_ro_dev {
 	struct delayed_work check;
 	u32 stage, site;
 	int error, irq;
-	bool owned, stopped;
+	bool owned, stopped, volume;
 	atomic_t fault, denied, irqs, rescues, issued, completed, bad, hints;
 	atomic_t count[5], pages[5];
 	u32 last_op, last_len, last_lba, last_result, last_ocs, last_seg, last_resid;
@@ -71,6 +72,10 @@ static void rmx_deny_management(void)
 	rmx_fault(1);
 }
 
+#ifdef CONFIG_RMX_UFS_MTK_PM
+#include "mtk-init.h"
+#endif
+
 static enum rmx_ro_kind rmx_cdb(struct scsi_cmnd *cmd)
 {
 	u32 dir = cmd->sc_data_direction == DMA_NONE ? 0 :
@@ -90,6 +95,9 @@ static bool rmx_admit_cmd(struct ufs_hba *hba, struct scsi_cmnd *cmd, int tag)
 			WRITE_ONCE(rr.last_lba, rmx_read_be32(cmd->cmnd + (cmd->cmnd[0] == READ_10 ? 2 : 6)));
 	}
 	if (hba != rr.hba || tag || cmd->device->channel || cmd->device->id ||
+#ifdef CONFIG_RMX_UFS_MTK_PM
+	    !READ_ONCE(rmx_mtk.ready) ||
+#endif
 	    hba->mcq_enabled || atomic_read(&rr.fault) || !READ_ONCE(rr.owned) ||
 	    !rmx_cdb(cmd) || (scsi_cmd_to_rq(cmd)->cmd_flags & REQ_POLLED)) {
 		atomic_inc(&rr.denied);
@@ -112,6 +120,9 @@ static bool rmx_ring_ok(struct ufs_hba *hba, struct ufshcd_lrb *lrb)
 	enum rmx_ro_kind kind;
 
 	if (!cmd || hba != rr.hba || lrb != hba->lrb || !rr.owned ||
+#ifdef CONFIG_RMX_UFS_MTK_PM
+	    !READ_ONCE(rmx_mtk.ready) ||
+#endif
 	    hba->outstanding_reqs || atomic_read(&rr.fault))
 		return false;
 	bytes = scsi_bufflen(cmd);
@@ -196,6 +207,18 @@ static void rmx_check_reply(struct ufshcd_lrb *lrb)
 		atomic_inc(&rr.hints);
 	if (cmd->result)
 		atomic_inc(&rr.bad);
+#ifdef CONFIG_RMX_UFS_MTK_PM
+	/* Only a single power-on attention on the initial TEST UNIT READY.
+	 * Pass the real SCSI status and sense to the midlayer for its retry.
+	 */
+	if (cmd->result || p->header.response) {
+		if (!rmx_mtk_attention(cmd, p, seg, resid, ocs)) {
+			rmx_fault(4);
+			cmd->result = DID_BAD_TARGET << 16;
+		}
+		return;
+	}
+#endif
 	if (ocs || p->header.transaction_code != UPIU_TRANSACTION_RESPONSE ||
 	    p->header.task_tag != lrb->task_tag || p->header.lun != 2 ||
 	    p->header.response || (p->header.flags & UPIU_RSP_FLAG_OVERFLOW) ||
@@ -253,7 +276,8 @@ static enum scsi_timeout_action rmx_ro_timeout(struct scsi_cmnd *cmd)
 	return SCSI_EH_RESET_TIMER;
 }
 
-/* Only LUN 2. No WLUN, descriptor queries, power or task management.
+/* Only LUN 2. No WLUN or task management. The optional restart variant
+ * completes its restricted descriptor reads before adding a SCSI host.
  * Preserve the real UFSHCD host template and SCSI queueing operations.
  */
 static int rmx_ro_survey(void)
@@ -296,7 +320,14 @@ static int rmx_ro_survey(void)
 	if (!rr.infra || !rr.top || !rr.pll)
 		return -ENOMEM;
 	rr.site = 4;
-	if (!rmx_survey(&rr.io) || dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32)) ||
+#ifdef CONFIG_RMX_UFS_MTK_PM
+	if (!rmx_mtk_survey(&rr.io))
+		return -EINVAL;
+#else
+	if (!rmx_survey(&rr.io))
+		return -EINVAL;
+#endif
+	if (dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32)) ||
 	    !dev->dma_mask || *dev->dma_mask != DMA_BIT_MASK(32) ||
 	    dev->coherent_dma_mask != DMA_BIT_MASK(32))
 		return -EINVAL;
@@ -369,9 +400,15 @@ static int rmx_ro_scan(void)
 
 	rr.site = 9;
 	dma_wmb();
+#ifdef CONFIG_RMX_UFS_MTK_PM
+	err = rmx_mtk_init_host(hba);
+	if (err)
+		return err;
+#else
 	if (!rmx_start_queues(&rr.io))
 		return -EIO;
 	rr.owned = true;
+#endif
 	rr.site = 10;
 	err = devm_request_threaded_irq(hba->dev, rr.irq, ufshcd_intr, rmx_ro_irq,
 					IRQF_ONESHOT, "rmx-ufshcd-ro", hba);
@@ -426,5 +463,11 @@ static int rmx_ro_stop(void)
 		return -EIO;
 	rr.owned = false;
 	rr.stopped = true;
+#ifdef CONFIG_RMX_UFS_MTK_PM
+	WRITE_ONCE(rmx_mtk.ready, false);
+	rmx_mtk.live = 0;
+	if (!rr.error && !atomic_read(&rr.fault))
+		rmx_mtk.phase = 29;
+#endif
 	return 0;
 }

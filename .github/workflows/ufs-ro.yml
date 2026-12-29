@@ -1,6 +1,11 @@
 name: MT6885 read-only UFSHCD kernel
 on:
   workflow_dispatch:
+    inputs:
+      restart:
+        description: Build the separate MT6885 link restart and runtime PM variant
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -14,6 +19,7 @@ jobs:
       RMX_UFS_OBSERVE: "1"
       RMX_UFS_HCI_OBSERVE: "1"
       RMX_UFS_RO: "1"
+      RMX_UFS_MTK_PM: ${{ inputs.restart && '1' || '0' }}
       JOBS: "4"
       LC_ALL: C.UTF-8
       TZ: UTC
@@ -29,7 +35,7 @@ jobs:
         run: |
           mkdir -p artifacts/boot-contract/memory
           for cc in clang gcc; do
-            for unit in handoff host ro; do
+            for unit in handoff host ro mtk; do
               "$cc" -std=c11 -O2 -Wall -Wextra -Werror "bringup/ufs/test-$unit.c" -o "$RUNNER_TEMP/check-$unit"
               "$RUNNER_TEMP/check-$unit" | tee -a artifacts/boot-contract/ro-tests.txt
             done
@@ -37,10 +43,13 @@ jobs:
           clang -std=c11 -O1 -g -fsanitize=undefined,address -fno-sanitize-recover=all -Wall -Wextra -Werror \
             bringup/ufs/test-ro.c -o "$RUNNER_TEMP/san-ro"
           "$RUNNER_TEMP/san-ro" | tee -a artifacts/boot-contract/ro-tests.txt
+          clang -std=c11 -O1 -g -fsanitize=undefined,address -fno-sanitize-recover=all -Wall -Wextra -Werror \
+            bringup/ufs/test-mtk.c -o "$RUNNER_TEMP/san-mtk"
+          "$RUNNER_TEMP/san-mtk" | tee -a artifacts/boot-contract/ro-tests.txt
           python3 -B -m unittest discover -s bringup/ufs -v
           python3 -B -m unittest discover -s bringup/usb-gadget
         shell: bash
-      - name: Build the inherited-link kernel and verify the driver set
+      - name: Build the selected read-only kernel and verify the driver set
         run: |
           python3 bringup/mt6885/replay-memory.py --reservations-only \
             --probe-log bringup/mt6885/memblock-probe-20261209.txt --require-probe-match \
@@ -53,6 +62,12 @@ jobs:
             grep -w "$sym" "$kernel/System.map"
           done
           grep -aFq 'RMXRO1 step=' "$kernel/Image"
+          if [[ "$RMX_UFS_MTK_PM" == 1 ]]; then
+            grep -aFq 'RMXMTK1' "$kernel/Image"
+            for sym in rmx_mtk_show rmx_mtk_runtime_suspend rmx_mtk_runtime_resume; do
+              grep -w "$sym" "$kernel/System.map"
+            done
+          elif grep -aFq 'RMXMTK1' "$kernel/Image"; then exit 1; fi
           if grep -Ew 'rmx_sdb_install|ufs_mtk_probe|ufs_mtk_phy_probe|ufshcd_pltfrm_init' "$kernel/System.map"; then exit 1; fi
           python3 bringup/mt6885/build-relocation-probe.py --image "$kernel/Image" \
             --manifest "$kernel/build-manifest.json" --out artifacts/observation-relocation

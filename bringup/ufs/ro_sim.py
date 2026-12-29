@@ -89,8 +89,9 @@ def simulate(out, once):
 	WRITE_ONCE(rr.last_result, cmd->result);""")
     text = once(text, "p->header.response || (p->header.flags",
                 "(p->header.response && !lab_sense) || (p->header.flags")
-    text = once(text, "\t\trmx_fault(4);",
-                """		pr_err("virtual response op=%x rsp=%x status=%x seg=%u slen=%u flags=%x first=%x\\n",
+    text = once(text, "\n\t\trmx_fault(4);",
+                """
+		pr_err("virtual response op=%x rsp=%x status=%x seg=%u slen=%u flags=%x first=%x\\n",
 		       cmd->cmnd[0], p->header.response, p->header.status, seg,
 		       be16_to_cpu(p->sr.sense_data_len), p->header.flags, p->sr.sense_data[0]);
 		rmx_fault(4);""")

@@ -14,6 +14,11 @@ hci="${RMX_UFS_HCI_OBSERVE:-0}"
 sdb="${RMX_UFS_SDB:-0}"
 ro="${RMX_UFS_RO:-0}"
 sim="${RMX_RO_SIM:-0}"
+mtk="${RMX_UFS_MTK_PM:-0}"
+case "$mtk:$ro:$sim:$device" in
+  0:*|1:1:0:1) ;;
+  *) echo 'Unexpected MT6885 UFS reset mode' >&2; exit 2 ;;
+esac
 case "$sim:$ro:$device:$gadget_lab:$ufs_lab:$layout" in
   0:*|1:0:0:1:0:) ;;
   *) echo 'The isolated PCI simulation may only use the USB gadget lab' >&2; exit 2 ;;
@@ -175,6 +180,11 @@ if [[ -n "$layout" ]]; then
     if [[ "$ro" == 1 ]]; then
       sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-rmx2121-ufs-ro"/' "$diagnostics/requested.config"
       ro_policy=("$project_dir/bringup/ufs/install-ro.py" "$source_dir" "$diagnostics/ro-inputs.json")
+      if [[ "$mtk" == 1 ]]; then
+        sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-rmx2121-ufs-mtk"/' "$diagnostics/requested.config"
+        echo 'CONFIG_RMX_UFS_MTK_PM=y' >> "$diagnostics/requested.config"
+        ro_policy+=(--mtk)
+      fi
       python3 "${ro_policy[@]}"
     elif [[ "$sdb" == 1 ]]; then
       sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-rmx2121-ufs-sdb"/' "$diagnostics/requested.config"
@@ -290,7 +300,7 @@ NOT an Android-compatible kernel. NOT a phone boot image. DO NOT FLASH.
 The build manifest records the enabled footprint of this variant.
 No phone testing is performed or authorized by this workflow.
 EOF
-python3 - "$kernel_outputs" "$diagnostics" "$layout" "$gadget_lab" "$device" "$ufs_lab" "$observe" "$hci" "$sdb" "$ro" "$sim" <<'PY'
+python3 - "$kernel_outputs" "$diagnostics" "$layout" "$gadget_lab" "$device" "$ufs_lab" "$observe" "$hci" "$sdb" "$ro" "$sim" "$mtk" <<'PY'
 import gzip, hashlib, json, pathlib, re, struct, sys
 out, diag = map(pathlib.Path, sys.argv[1:3])
 layout = sys.argv[3]
@@ -314,6 +324,10 @@ if sys.argv[10] == "1":
     expected = "6.18.33-rmx2121-ufs-ro"
 if sys.argv[11] == "1":
     expected = "6.18.33-rmx2121-ro-sim"
+restart = sys.argv[12] == "1"
+if restart:
+    expected = "6.18.33-rmx2121-ufs-mtk"
+    assert 'CONFIG_RMX_UFS_MTK_PM=y' in (out / 'final.config').read_text().splitlines()
 assert release == expected, release
 image = (out / 'Image').read_bytes()
 assert len(image) >= 64 and image[56:60] == b'ARMd'
@@ -338,7 +352,10 @@ if sys.argv[10] == "1":
     assert manifest["measured_fdt_layout"]["ufs_ro_host"]
     assert not manifest["measured_fdt_layout"]["ufs_host_register_snapshot_only"]
     manifest.update(ufs_ro_host=True, physical_ufs_tested=False, block_scsi_stack_enabled=True,
-                    inherited_link=True, storage_policy=json.loads((diag / "ro-inputs.json").read_bytes()))
+                    inherited_link=not restart, storage_policy=json.loads((diag / "ro-inputs.json").read_bytes()))
+    if restart:
+        assert manifest["storage_policy"]["mtk_reset"] and not manifest["storage_policy"]["media_writes"]
+        manifest.update(mtk_link_restart=True, runtime_pm_test=True)
 elif sys.argv[9] == "1":
     assert manifest["measured_fdt_layout"]["ufs_bounded_polled_reader"]
     assert not manifest["measured_fdt_layout"]["ufs_host_register_snapshot_only"]

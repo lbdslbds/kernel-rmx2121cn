@@ -41,11 +41,24 @@ static int __init rmx_ro_admit(void)
 
 	if (!rmx_ufs_fdt_ok || !rmx_mtu3_allowed ||
 	    rmx_hci_boot.state != RMX_HCI_SAMPLED || rmx_hci_boot.supply != 7 ||
-	    v[RMX_HCI_VER] != 0x200 || v[RMX_HCI_HCE] != 1 ||
-	    (v[RMX_HCI_HCS] & 63) != 15 || v[RMX_HCI_REF] != 3 ||
-	    v[RMX_HCI_TR_DB] || v[RMX_HCI_TM_DB] ||
-	    v[RMX_HCI_TR_RS] != 1 || v[RMX_HCI_TM_RS] != 1)
+	    v[RMX_HCI_VER] != 0x200 || v[RMX_HCI_TR_DB] || v[RMX_HCI_TM_DB])
 		return -ENODEV;
+#ifdef CONFIG_RMX_UFS_MTK_PM
+	/* Both an idle boot link and an inactive HCI are possible. Reject a
+	 * partial transition. The live survey repeats all checks before I/O.
+	 */
+	if (v[RMX_HCI_HCE] > 1 || (v[RMX_HCI_HCS] & ~0x10fU) ||
+	    (v[RMX_HCI_REF] != 3 && v[RMX_HCI_REF] != 0) ||
+	    v[RMX_HCI_TR_RS] != v[RMX_HCI_TM_RS] || v[RMX_HCI_TR_RS] > 1 ||
+	    (v[RMX_HCI_TR_RS] && (v[RMX_HCI_HCE] != 1 ||
+	     (v[RMX_HCI_HCS] & 15) != 15 || v[RMX_HCI_REF] != 3)) ||
+	    (!v[RMX_HCI_HCE] && (v[RMX_HCI_HCS] & 1)))
+		return -ENODEV;
+#else
+	if (v[RMX_HCI_HCE] != 1 || (v[RMX_HCI_HCS] & 63) != 15 ||
+	    v[RMX_HCI_REF] != 3 || v[RMX_HCI_TR_RS] != 1 || v[RMX_HCI_TM_RS] != 1)
+		return -ENODEV;
+#endif
 	if (rmx_ro_fixed_vcc())
 		return -ENODEV;
 	return rmx_ro_register(v[RMX_HCI_CAP]);

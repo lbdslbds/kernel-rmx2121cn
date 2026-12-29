@@ -72,7 +72,10 @@ static inline bool rmx_halt(struct rmx_handoff *o)
 	return rmx_quiet(o, 0, 0, 0, 0);
 }
 
-static inline bool rmx_start_queues(struct rmx_handoff *o)
+/* Shared list installation point for both the live handoff and the
+ * separately verified fresh link. Never reuse the firmware's bases.
+ */
+static inline bool rmx_install_queues(struct rmx_handoff *o)
 {
 	const u32 reg[] = { RMX_TRL, RMX_TRH, RMX_TML, RMX_TMH };
 	const u32 val[] = { o->tr, 0, o->tm, 0 };
@@ -80,15 +83,7 @@ static inline bool rmx_start_queues(struct rmx_handoff *o)
 
 	if (!rmx_bus_span(o->tr, 1024) || !rmx_bus_span(o->tm, 1024) ||
 	    o->tr == o->tm || ((o->tr | o->tm) & 1023) ||
-	    !rmx_quiet(o, 1, 1, o->ie, o->pending))
-		return false;
-	if (o->ie)
-		rmx_put_reg(o, RMX_IE, 0);
-	if (!rmx_quiet(o, 1, 1, 0, o->pending))
-		return false;
-	if (o->pending)
-		rmx_put_reg(o, RMX_IS, o->pending);
-	if (!rmx_halt(o))
+	    !rmx_quiet(o, 0, 0, 0, 0))
 		return false;
 	for (i = 0; i < 4; i++) {
 		if (!rmx_quiet(o, 0, 0, 0, 0))
@@ -105,5 +100,20 @@ static inline bool rmx_start_queues(struct rmx_handoff *o)
 	rmx_put_reg(o, RMX_TRS, 1);
 	o->settle();
 	return rmx_owned(o) && rmx_quiet(o, 1, 1, 0, 0);
+}
+
+static inline bool rmx_start_queues(struct rmx_handoff *o)
+{
+	if (!rmx_bus_span(o->tr, 1024) || !rmx_bus_span(o->tm, 1024) ||
+	    o->tr == o->tm || ((o->tr | o->tm) & 1023) ||
+	    !rmx_quiet(o, 1, 1, o->ie, o->pending))
+		return false;
+	if (o->ie)
+		rmx_put_reg(o, RMX_IE, 0);
+	if (!rmx_quiet(o, 1, 1, 0, o->pending))
+		return false;
+	if (o->pending)
+		rmx_put_reg(o, RMX_IS, o->pending);
+	return rmx_halt(o) && rmx_install_queues(o);
 }
 #endif

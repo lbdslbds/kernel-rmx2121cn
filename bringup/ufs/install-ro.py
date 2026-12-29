@@ -37,7 +37,7 @@ def once(src, old, new):
     return src.replace(old, new)
 
 
-def generate(base):
+def generate(base, mtk=False):
     if {name: sha(data) for name, data in base.items()} != PINS:
         raise ValueError("unexpected ACK revision or dirty input")
     core = base[CORE].decode()
@@ -45,6 +45,20 @@ def generate(base):
         raise ValueError("unexpected command submission sites")
     hdr = "#include <trace/hooks/ufshcd.h>\n"
     core = once(core, hdr, hdr + PROTOTYPES)
+    if mtk:
+        core = once(core, hdr, hdr + """
+#ifndef CONFIG_RMX_UFS_MTK_PM
+#error MT6885 restart selected without the matching configuration
+#endif
+static bool rmx_mtk_may_compose(struct ufs_hba *hba);
+static int rmx_mtk_issue(struct ufs_hba *hba, struct ufshcd_lrb *lrb, u32 tag);
+""")
+        at = "\terr = ufshcd_compose_dev_cmd(hba, lrbp, cmd_type, tag);"
+        core = once(core, at, """	if (!rmx_mtk_may_compose(hba)) {
+		rmx_deny_management();
+		return -EPERM;
+	}
+""" + at)
     core = once(core, "scsi_host_alloc(&ufshcd_driver_template,", "scsi_host_alloc(&rmx_ro_template,")
     core = once(core, "hba->mcq_capabilities = ufshcd_readl(hba, REG_MCQCAP);",
                 "hba->mcq_capabilities = 0; /* legacy host, never read MCQ registers */")
@@ -79,7 +93,9 @@ def generate(base):
 
 	switch (hba->ufshcd_state) {""")
     anchor = "\tufshcd_add_query_upiu_trace(hba, UFS_QUERY_SEND, lrbp->ucd_req_ptr);"
-    core = once(core, anchor, """	if (IS_ENABLED(CONFIG_RMX_UFS_RO)) {
+    core = once(core, anchor, ("""	if (IS_ENABLED(CONFIG_RMX_UFS_MTK_PM))
+		return rmx_mtk_issue(hba, lrbp, tag);
+""" if mtk else "") + """	if (IS_ENABLED(CONFIG_RMX_UFS_RO)) {
 		rmx_deny_management();
 		return -EROFS;
 	}
@@ -108,6 +124,10 @@ def generate(base):
 		}""")
     cfg = base[CONFIG] + b'\nconfig RMX_UFS_RO\n\tbool "RMX inherited read-only UFS diagnostic"\n\tdepends on SCSI_UFSHCD=y && BLK_DEV_SD=y && !PCI && !MODULES\n'
     out = {CORE: core.encode(), DISK: disk.encode(), CONFIG: cfg}
+    if mtk:
+        out[CONFIG] += b'\nconfig RMX_UFS_MTK_PM\n\tbool "MT6885 UFS link restart and controlled PM"\n\tdepends on RMX_UFS_RO && ARM64 && PM && HAVE_ARM_SMCCC\n'
+        for name in ("mtk-init.h", "mtk-link.h", "mtk-mgmt.h"):
+            out["drivers/ufs/core/" + name] = (HERE / name).read_bytes().replace(b"\r\n", b"\n")
     for name in ("ro-core.h", "ro-control.h", "ro-policy.h", "ro-handoff.h"):
         out["drivers/ufs/core/" + name] = (HERE / name).read_bytes().replace(b"\r\n", b"\n")
     return out
@@ -119,9 +139,12 @@ def main():
     p.add_argument("record", type=Path)
     p.add_argument("--restore", action="store_true")
     p.add_argument("--qemu", action="store_true")
+    p.add_argument("--mtk", action="store_true")
     args = p.parse_args()
+    if args.qemu and args.mtk:
+        p.error("the physical MT6885 control plane is not a PCI controller")
     base = {n: subprocess.check_output(["git", "-C", args.source, "show", "HEAD:" + n]) for n in PINS}
-    outputs = generate(base)
+    outputs = generate(base, args.mtk)
     if args.qemu:
         from ro_sim import simulate
         outputs = simulate(outputs, once)
@@ -130,6 +153,10 @@ def main():
                   lun=2, hci_version="2.0", management=False, media_writes=False)
     if args.qemu:
         record.update(host="rmx-virtual-ufs", simulated=True)
+    if args.mtk:
+        record.update(management=["NOP", "SET_FLAG(fDeviceInit)", "READ_FLAG(fDeviceInit)",
+                                  "READ_DESC(device)", "READ_DESC(unit2)"],
+                      inherited_link=False, mtk_reset=True, hibern8=True, refclock=True)
     for name, data in outputs.items():
         dest = args.source / name
         expected = data if args.restore else base.get(name)

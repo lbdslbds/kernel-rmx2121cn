@@ -440,6 +440,9 @@ static void perform(unsigned target)
         mount_system();
     } else if (step == 6) {
         check_mount();
+        /* An authenticated idle boundary while the mount is still live. */
+        NEED(!control("6"));
+        check_mount();
         attest(open_block(dm,r.count,&dm_id),"system",(u64)r.count*PAGE_BYTES);
         check_mount();
     } else {

@@ -105,6 +105,8 @@ def verify_queue(s, events, negative):
     stages = [{key:int(value) for key,value in (pair.split("=") for pair in row.split()[1:])}
               for row in s.splitlines() if row.startswith("RMXRO1 ")]
     require([st["step"] for st in stages] == ([1,2,3,9] if negative else [1,2,3,4,5,5,9]), "kernel steps")
+    require([st["volume"] for st in stages] == ([0]*4 if negative else [0,0,0,0,0,1,1]),
+            "missing or premature mounted idle boundary")
     for st in stages:
         require(not any(st[k] for k in ("err","fault","denied","rescue")) and
                 st["issued"]==st["done"]==st["irqs"],"unbalanced completion")
