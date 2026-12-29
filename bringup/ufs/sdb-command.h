@@ -45,6 +45,7 @@ struct rmx_sdb_io {
 
 struct rmx_sdb_result {
 	u32 last_lba, block_bytes, init_flag, sense_key, asc, ascq, status;
+	bool hpb_update;
 };
 
 static inline u32 rmx_sdb_be32(const volatile u8 *p)
@@ -308,8 +309,33 @@ static inline bool rmx_sdb_sense(const volatile u8 *p, u32 n, struct rmx_sdb_res
 	return true;
 }
 
-static inline enum rmx_sdb_rc rmx_sdb_complete(const struct rmx_sdb_io *io,
-				const struct rmx_sdb_cmd *cmd, struct rmx_sdb_result *r)
+/* The UFS HPB region update occupies the sense area of a GOOD response.
+ * Accept only the fixed 16 MiB region / one subregion geometry. The byte
+ * after the operation is reserved on legacy devices and a LU on newer ones.
+ * Only counted slots have meaning. Hints never supply a read address, cause
+ * a mapping request, alter a CDB or enable an HPB command.
+ */
+static inline bool rmx_sdb_region_update(const volatile u8 *p, u32 lun, u32 blocks)
+{
+	u32 active = p[4], inactive = p[5], i;
+
+	if (!blocks || lun != 2 || p[0] != 0x80 || p[1] != 0x10 || p[2] != 1 ||
+	    (p[3] && p[3] != lun) || active > 2 || inactive > 2 || !(active | inactive))
+		return false;
+	for (i = 0; i < active; ++i) {
+		const volatile u8 *entry = p + 6 + 4 * i;
+
+		if ((u32)rmx_sdb_be16(entry) > (blocks - 1) / 4096 || rmx_sdb_be16(entry + 2))
+			return false;
+	}
+	for (i = 0; i < inactive; ++i)
+		if ((u32)rmx_sdb_be16(p + 14 + 2 * i) > (blocks - 1) / 4096)
+			return false;
+	return true;
+}
+
+static inline enum rmx_sdb_rc rmx_sdb_complete_lu(const struct rmx_sdb_io *io,
+				const struct rmx_sdb_cmd *cmd, struct rmx_sdb_result *r, u32 blocks)
 {
 	const volatile u8 *rsp, *data;
 	u32 seg, resid, sense;
@@ -357,8 +383,14 @@ static inline enum rmx_sdb_rc rmx_sdb_complete(const struct rmx_sdb_io *io,
 			return RMX_SDB_INVALID;
 		return RMX_SDB_CHECK; /* never consume data on CHECK CONDITION */
 	}
-	if (rsp[6] || r->status || sense)
+	if (rsp[6] || r->status)
 		return RMX_SDB_INVALID;
+	if (sense) {
+		if (cmd->op != RMX_SDB_READ || cmd->lba >= blocks || rsp[1] || resid ||
+		    seg != 20 || sense != 18 || !rmx_sdb_region_update(rsp + 34, cmd->lun, blocks))
+			return RMX_SDB_INVALID;
+		r->hpb_update = true;
+	}
 	if (cmd->op == RMX_SDB_SENSE)
 		return rmx_sdb_sense(data, 18 - resid, r) ? RMX_SDB_OK : RMX_SDB_INVALID;
 	if (rsp[1] || resid)
@@ -375,5 +407,12 @@ static inline enum rmx_sdb_rc rmx_sdb_complete(const struct rmx_sdb_io *io,
 		r->block_bytes = size;
 	}
 	return RMX_SDB_OK;
+}
+
+/* Standalone callers that have not verified the LU capacity stay strict. */
+static inline enum rmx_sdb_rc rmx_sdb_complete(const struct rmx_sdb_io *io,
+				const struct rmx_sdb_cmd *cmd, struct rmx_sdb_result *r)
+{
+	return rmx_sdb_complete_lu(io, cmd, r, 0);
 }
 #endif

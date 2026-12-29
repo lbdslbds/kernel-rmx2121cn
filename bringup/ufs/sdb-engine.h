@@ -65,6 +65,7 @@ struct rmx_reader {
 	u64 tr_dma, tm_dma;
 	u32 capacity[3], pages, issued, answered, reads, writes, ocs, response, residual, segment;
 	u32 reply_meta, reply_flags, reply_sense;
+	u32 hpb_pages, hint_header, hint_counts;
 	bool dma_owned, lists_stopped;
 };
 
@@ -342,7 +343,15 @@ static inline enum rmx_err rmx_issue(struct rmx_reader *r, enum rmx_sdb_op op, u
 	r->reply_meta = rmx_sdb_be32(reply + 2);
 	r->reply_flags = rmx_sdb_be16(reply + 8);
 	r->reply_sense = rmx_sdb_be16(reply + 32);
-	rc = rmx_sdb_complete(&r->io, &cmd, &r->result);
+	/* Retain the header of the most recent extended READ response only.
+	 * Do not expose the region list, transfer buffers or DMA pointers.
+	 */
+	if (op == RMX_SDB_READ && r->reply_sense == 18 && r->segment == 20) {
+		r->hint_header = rmx_sdb_be32(reply + 34);
+		r->hint_counts = rmx_sdb_be16(reply + 38);
+	}
+	rc = rmx_sdb_complete_lu(&r->io, &cmd, &r->result,
+				 op == RMX_SDB_READ ? r->capacity[2] : 0);
 	if (rc == RMX_SDB_INVALID || !rmx_sdb_zero(r->tasks, 4096))
 		return RMX_REPLY;
 	status = rmx_rd(r, RMX_IS);
@@ -404,6 +413,8 @@ static inline enum rmx_err rmx_batch(struct rmx_reader *r, u32 first, u32 end)
 			return e;
 		if (!r->hw.digest(r->hw.ctx, r->pages, lba, r->io.data))
 			return RMX_DIGEST;
+		if (r->result.hpb_update)
+			r->hpb_pages |= 1U << r->pages;
 		r->pages++;
 	}
 	return RMX_SUCCESS;

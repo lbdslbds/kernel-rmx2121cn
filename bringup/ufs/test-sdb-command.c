@@ -401,12 +401,76 @@ static void responses(void)
 	assert(rmx_sdb_complete(&io, &block, &r) == RMX_SDB_OK);
 }
 
+static void region_updates(void)
+{
+	struct rmx_sdb_cmd read = block;
+	struct rmx_sdb_result result;
+	const u32 bound = 4097, saved = lba;
+	u8 *p;
+	u32 a, b;
+
+	lba = read.lba = 4096;
+	p = start(&read);
+	p[11] = 20; p[33] = 18; p[34] = 0x80; p[35] = 16; p[36] = 1;
+	p[38] = 2; p[39] = 2; p[41] = 1; p[51] = 1;
+	assert(rmx_sdb_complete(&io, &read, &result) == RMX_SDB_INVALID);
+	assert(rmx_sdb_complete_lu(&io, &read, &result, lba) == RMX_SDB_INVALID);
+	assert(rmx_sdb_complete_lu(&io, &read, &result, bound) == RMX_SDB_OK && result.hpb_update);
+	for (a = 0; a < 256; a++) {
+		for (b = 0; b < 256; b++) {
+			p[38] = (u8)a;
+			p[39] = (u8)b;
+			bool valid = a <= 2 && b <= 2 && (a || b);
+			assert(rmx_sdb_region_update(p + 34, 2, bound) == valid);
+		}
+	}
+	p[38] = p[39] = 2;
+	for (a = 0; a < 256; a++) {
+		p[37] = (u8)a;
+		assert((rmx_sdb_complete_lu(&io, &read, &result, bound) == RMX_SDB_OK) ==
+		       (a == 0 || a == read.lun));
+	}
+	p[37] = 0;
+	for (a = 0; a < 512; ++a) {
+		p[a] ^= 0x80;
+		assert(rmx_sdb_complete_lu(&io, &read, &result, bound) != RMX_SDB_OK);
+		assert(!result.hpb_update);
+		p[a] ^= 0x80;
+	}
+	static const u8 corrupt[][2] = {
+		{ 1, 0x20 }, { 2, 1 }, { 3, 1 }, { 6, 1 }, { 7, 2 }, { 9, 2 }, { 11, 19 },
+		{ 15, 1 }, { 33, 17 }, { 34, 0x70 }, { 35, 15 }, { 36, 0 }, { 36, 2 },
+		{ 41, 2 }, { 43, 1 }, { 45, 2 }, { 47, 1 }, { 49, 2 }, { 51, 2 }
+	};
+	for (a = 0; a < sizeof(corrupt) / sizeof(corrupt[0]); a++) {
+		u8 *field = p + corrupt[a][0], old = *field;
+		*field = corrupt[a][1];
+		assert(rmx_sdb_complete_lu(&io, &read, &result, bound) != RMX_SDB_OK);
+		*field = old;
+	}
+	p[1] = 0x20; p[15] = 1;
+	assert(rmx_sdb_complete_lu(&io, &read, &result, bound) == RMX_SDB_INVALID);
+	p[1] = p[15] = 0;
+	p[38] = 0; p[39] = 1;
+	memset(p + 40, 0xff, 8); /* never interpret an uncounted slot */
+	assert(rmx_sdb_complete_lu(&io, &read, &result, bound) == RMX_SDB_OK);
+	p[38] = 1;
+	assert(rmx_sdb_complete_lu(&io, &read, &result, bound) == RMX_SDB_INVALID);
+	lba = saved;
+	p = start(&capacity);
+	p[11] = 20; p[33] = 18; p[34] = 0x80; p[35] = 16; p[36] = p[38] = 1;
+	data[3] = 1; data[6] = 16;
+	assert(rmx_sdb_complete_lu(&io, &capacity, &result, bound) == RMX_SDB_INVALID);
+	puts("HPB notification bounds and all 65536 count pairs passed");
+}
+
 int main(void)
 {
 	invalid_areas();
 	vectors();
 	policies();
 	responses();
+	region_updates();
 	printf("SDB command tests passed: SET_INIT=%d, %u flipped bits, %u byte pairs\n",
 	       RMX_SDB_ALLOW_SET_INIT, corruptions, pairs);
 	return 0;

@@ -17,7 +17,7 @@ typedef uint64_t u64;
 enum fault {
 	CLEAN, POWER_OFF, UNSTABLE, STOP_STUCK, BAD_BASE, START_STUCK, TAMPER,
 	BUSY, TIMEOUT, FATAL, BAD_OCS, BAD_TAG, UA, UA_ALWAYS, WRONG_SIZE, WRONG_LUN,
-	NO_DMA, DIVERGENCE, MEDIA_ERROR, BAD_DIGEST
+	NO_DMA, DIVERGENCE, MEDIA_ERROR, BAD_DIGEST, HINTS, BAD_HINT
 };
 static struct rmx_reader r;
 static _Alignas(4096) u8 mem[4][4096];
@@ -68,6 +68,11 @@ static void doorbell(void)
 		assert(rmx_sdb_be32(q+18)==r.plan.lba[m.reads]);
 		m.reads++;
 		if (m.fault==MEDIA_ERROR) {rsp[7]=2; return;}
+		if ((m.fault==HINTS || m.fault==BAD_HINT) &&
+		    (m.reads==3 || m.reads==11 || m.reads==17 || m.reads==22)) {
+			rsp[11]=20; rsp[33]=18; rsp[34]=0x80; rsp[35]=16;
+			rsp[36]=1; rsp[38]=1; rsp[41]=(m.fault==BAD_HINT ? 16 : 15);
+		}
 		if (m.fault!=NO_DMA)
 			memset(data,m.reads==4 ? 0 : m.reads,4096);
 		if (m.fault==DIVERGENCE) data[4000]^=1;
@@ -174,6 +179,12 @@ int main(void)
 	}
 	init(UA); complete_to(RMX_STOPPED);
 	assert(r.issued==30 && m.reads==22 && m.captures==22 && !r.dma_owned);
+	init(HINTS); complete_to(RMX_STOPPED);
+	assert(r.issued==29 && m.bells==29 && m.reads==22 && m.captures==22 && !r.dma_owned);
+	assert(r.hpb_pages==((1U<<2)|(1U<<10)|(1U<<16)|(1U<<21)));
+	assert(r.hint_header==0x80100100 && r.hint_counts==0x100);
+	init(BAD_HINT); must_fail(RMX_REPLY);
+	assert(m.captures==2 && r.pages==2 && r.reads==3 && !r.hpb_pages && m.bells==10);
 	for (unsigned bit=0;bit<32;bit++) {
 		init(CLEAN); REG(RMX_TDB)=1U<<bit; must_fail(RMX_BUSY); assert(!m.writes);
 		init(CLEAN); REG(RMX_MDB)=1U<<bit; must_fail(RMX_BUSY); assert(!m.writes);

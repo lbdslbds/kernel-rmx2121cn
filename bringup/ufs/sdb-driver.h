@@ -269,14 +269,16 @@ static ssize_t rmx_sdb_show(struct kobject *kobj, struct kobj_attribute *attr, c
 			 "ocs=%x response=%x residual=%x segment=%x sense=%x asc=%x ascq=%x "
 			 "meta=%x flags=%x slen=%x "
 			 "hce=%x hcs=%x ref=%x ahit=%x ie=%x is=%x ag=%x "
-			 "tr=%x tm=%x trs=%x tms=%x c0=%u c1=%u c2=%u\n",
+			 "tr=%x tm=%x trs=%x tms=%x c0=%u c1=%u c2=%u "
+			 "hpb=%x hint=%x counts=%x\n",
 			 r->step, r->error, b->site, r->dma_owned, r->lists_stopped, b->forbidden_write,
 			 r->issued, r->answered, r->reads, r->pages, r->writes, r->last_cmd.op, r->last_cmd.lun,
 			 r->ocs, r->response, r->residual, r->segment,
 			 r->result.sense_key, r->result.asc, r->result.ascq,
 			 r->reply_meta, r->reply_flags, r->reply_sense,
 			 s->hce, s->hcs, s->ref, s->ahit, s->ie, s->is, s->ag,
-			 s->tr, s->tm, s->tr_run, s->tm_run, r->capacity[0], r->capacity[1], r->capacity[2]);
+			 s->tr, s->tm, s->tr_run, s->tm_run, r->capacity[0], r->capacity[1], r->capacity[2],
+			 r->hpb_pages, r->hint_header, r->hint_counts);
 	for (i = 0; i < r->pages; ++i)
 		len += sysfs_emit_at(buf, len, "%08x %*phN %*phN\n", r->plan.lba[i],
 				     32, b->hashes[i][0], 32, b->hashes[i][1]);
