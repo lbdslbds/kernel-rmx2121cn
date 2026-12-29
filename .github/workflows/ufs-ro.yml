@@ -1,0 +1,66 @@
+name: MT6885 read-only UFSHCD kernel
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      RMX_FDT_LAYOUT: phone-usb-probe
+      RMX_USB_DEVICE: "1"
+      RMX_MIRROR_CONSOLE: "1"
+      RMX_UFS_OBSERVE: "1"
+      RMX_UFS_HCI_OBSERVE: "1"
+      RMX_UFS_RO: "1"
+      JOBS: "4"
+      LC_ALL: C.UTF-8
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y bc bison build-essential clang libclang-rt-dev flex git gzip libelf-dev libssl-dev lld llvm gcc-mingw-w64-x86-64-posix device-tree-compiler
+      - name: Test request isolation and simulated controller handoff
+        run: |
+          mkdir -p artifacts/boot-contract/memory
+          for cc in clang gcc; do
+            for unit in handoff host ro; do
+              "$cc" -std=c11 -O2 -Wall -Wextra -Werror "bringup/ufs/test-$unit.c" -o "$RUNNER_TEMP/check-$unit"
+              "$RUNNER_TEMP/check-$unit" | tee -a artifacts/boot-contract/ro-tests.txt
+            done
+          done
+          clang -std=c11 -O1 -g -fsanitize=undefined,address -fno-sanitize-recover=all -Wall -Wextra -Werror \
+            bringup/ufs/test-ro.c -o "$RUNNER_TEMP/san-ro"
+          "$RUNNER_TEMP/san-ro" | tee -a artifacts/boot-contract/ro-tests.txt
+          python3 -B -m unittest discover -s bringup/ufs -v
+          python3 -B -m unittest discover -s bringup/usb-gadget
+        shell: bash
+      - name: Build the inherited-link kernel and verify the driver set
+        run: |
+          python3 bringup/mt6885/replay-memory.py --reservations-only \
+            --probe-log bringup/mt6885/memblock-probe-20261209.txt --require-probe-match \
+            --out artifacts/boot-contract/memory/model.json
+          bash scripts/build-minimal-ack.sh
+          target=artifacts/minimal-ack-ufs-ro
+          kernel="$target/kernel"
+          (cd "$kernel" && sha256sum -c SHA256SUMS)
+          for sym in mtu3_probe mtk_tphy_probe rmx_rgu_probe rgu_ping rmx_ufs_publish rmx_hci_publish rmx_ro_probe rmx_ro_show rmx_ro_step_store rmx_ro_irq ufshcd_queuecommand ufshcd_compl_one_cqe ufshcd_poll scsi_add_device sd_probe linear_map dm_ctl_ioctl erofs_fc_get_tree; do
+            grep -w "$sym" "$kernel/System.map"
+          done
+          grep -aFq 'RMXRO1 step=' "$kernel/Image"
+          if grep -Ew 'rmx_sdb_install|ufs_mtk_probe|ufs_mtk_phy_probe|ufshcd_pltfrm_init' "$kernel/System.map"; then exit 1; fi
+          python3 bringup/mt6885/build-relocation-probe.py --image "$kernel/Image" \
+            --manifest "$kernel/build-manifest.json" --out artifacts/observation-relocation
+          cd "$target/diagnostics"
+          sha256sum check-phone-fdt.exe measured-fdt-inputs.json config-verification-after-build.json ro-inputs.json > HOST-SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rmx2121-ufs-ro-${{ github.run_id }}
+          path: artifacts/
+          retention-days: 14

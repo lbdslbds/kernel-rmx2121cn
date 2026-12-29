@@ -65,6 +65,9 @@ def main():
     observe = os.environ.get("RMX_UFS_OBSERVE", "0") == "1"
     hci = os.environ.get("RMX_UFS_HCI_OBSERVE", "0") == "1"
     sdb = os.environ.get("RMX_UFS_SDB", "0") == "1"
+    ro = os.environ.get("RMX_UFS_RO", "0") == "1"
+    if ro and (sdb or not hci):
+        raise ValueError("Read-only UFSHCD requires a separate host with both observers")
     if sdb and not hci:
         raise ValueError("SDB requires both hardware observers")
     if hci and not observe:
@@ -97,6 +100,8 @@ def main():
             if hci:
                 handoff.update({SETUP.with_name("rmx2121-ufs-" + name): HERE.parent / "ufs" / name
                                 for name in ("host-readout.h", "host-policy.h")})
+            if ro:
+                handoff[SETUP.with_name("ro-board.h")] = HERE.parent / "ufs" / "ro-board.h"
             if sdb:
                 handoff.update({SETUP.with_name(name): HERE.parent / "ufs" / name
                                 for name in ("sdb-command.h", "sdb-engine.h", "sdb-driver.h")})
@@ -148,6 +153,9 @@ def main():
                 new = "#define RMX_UFS_OBSERVE 1\n" + new
                 if hci:
                     add_host_observation(source)
+                if ro:
+                    new = new.replace('#include "rmx2121-layout.h"',
+                                      '#include "rmx2121-layout.h"\n#include "ro-board.h"')
                 if sdb:
                     cfg = (source / sha_cfg).read_bytes()
                     if sha256(cfg).hexdigest() != "b2e4412e7289d8c9b494f1b8b718daa467326608a1a59a2da6e068a696972228":
@@ -200,7 +208,9 @@ def main():
     if observe:
         report["ufs_prerequisite_snapshot_only"] = not hci
         if hci:
-            report["ufs_host_register_snapshot_only"] = not sdb
+            report["ufs_host_register_snapshot_only"] = not (sdb or ro)
+        if ro:
+            report["ufs_ro_host"] = True
         if sdb:
             report["ufs_bounded_polled_reader"] = True
     if args.verify_only:

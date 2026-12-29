@@ -44,6 +44,7 @@ def main():
     parser.add_argument("--usb-gadget-lab", action="store_true")
     parser.add_argument("--usb-device", action="store_true")
     parser.add_argument("--ufs-lab", action="store_true")
+    parser.add_argument("--ufs-ro", action="store_true")
     args = parser.parse_args()
     report = {"schema_version": 1, "passed": False, "errors": [],
               "not_for_flashing": True, "phone_boot_tested": False}
@@ -113,8 +114,21 @@ def main():
                     any(actual.get("CONFIG_" + n) != "y" for n in required) or
                     any(actual.get("CONFIG_" + n, "n") != "n" for n in forbidden)):
                 report["errors"].append("Unexpected UFS lab driver selection")
+        elif args.ufs_ro:
+            required = ("BLOCK", "SCSI", "SCSI_DMA", "BLK_DEV_SD", "EFI_PARTITION", "SCSI_UFSHCD",
+                        "RMX_UFS_RO", "BLK_DEV_DM", "EROFS_FS", "EROFS_FS_ZIP", "EROFS_FS_XATTR")
+            forbidden = ("SCSI_UFS_BSG", "BLK_DEV_BSG", "CHR_DEV_SG", "SCSI_UFS_CRYPTO", "MMC",
+                         "PCI", "SCSI_UFSHCD_PLATFORM", "PHY_MTK_UFS", "SCSI_UFS_MEDIATEK",
+                         "IOMMU_SUPPORT", "BLK_DEV_MD", "DM_INIT", "DM_CRYPT", "DM_SNAPSHOT",
+                         "DM_VERITY", "EXT4_FS", "SCSI_SCAN_ASYNC", "RMX_SDB_DIAGNOSTIC")
+            if (not args.usb_device or args.usb_gadget_lab or
+                    any(actual.get("CONFIG_" + n) != "y" for n in required) or
+                    any(actual.get("CONFIG_" + n, "n") != "n" for n in forbidden)):
+                report["errors"].append("Unexpected read-only UFS host selection")
         elif any(actual.get("CONFIG_" + n, "n") != "n" for n in ("BLOCK", "SCSI", "PCI", "SCSI_UFSHCD")):
-            report["errors"].append("Block I/O is restricted to the isolated UFS lab")
+            report["errors"].append("Unexpected block I/O support")
+        if args.ufs_ro and args.ufs_lab:
+            report["errors"].append("Physical and emulated storage cannot coexist")
         if selected_mtk != expected_mtk:
             report["errors"].append({"expected_mediatek_named_symbols": expected_mtk,
                                      "enabled_mediatek_named_symbols": selected_mtk})
@@ -123,8 +137,10 @@ def main():
                         "USB_CONFIGFS_F_FS", "REGULATOR_FIXED_VOLTAGE", "DEVTMPFS", "FUTEX",
                         "ZONE_DMA", "ZONE_DMA32", "SWIOTLB", "WATCHDOG", "WATCHDOG_CORE",
                         "WATCHDOG_SYSFS", "WATCHDOG_HANDLE_BOOT_ENABLED")
-            forbidden = ("USB_DUMMY_HCD", "USB_MTU3_HOST", "USB_MTU3_DUAL_ROLE", "BLOCK",
+            forbidden = ("USB_DUMMY_HCD", "USB_MTU3_HOST", "USB_MTU3_DUAL_ROLE",
                          "NET", "MODULES", "DEVMEM", "USB_STORAGE", "USB_XHCI_HCD")
+            if not args.ufs_ro:
+                forbidden += ("BLOCK",)
             if (args.usb_gadget_lab or any(actual.get("CONFIG_" + n) != "y" for n in required)
                     or any(actual.get("CONFIG_" + n, "n") != "n" for n in forbidden)):
                 report["errors"].append("Unexpected phone USB driver selection")

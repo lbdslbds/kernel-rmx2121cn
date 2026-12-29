@@ -12,6 +12,11 @@ ufs_lab="${RMX_UFS_LAB:-0}"
 observe="${RMX_UFS_OBSERVE:-0}"
 hci="${RMX_UFS_HCI_OBSERVE:-0}"
 sdb="${RMX_UFS_SDB:-0}"
+ro="${RMX_UFS_RO:-0}"
+case "$ro:$sdb:$hci" in
+  0:*|1:0:1) ;;
+  *) echo 'Read-only UFSHCD must run without the standalone reader and with both observers' >&2; exit 2 ;;
+esac
 case "$sdb:$hci" in
   0:*|1:1) ;;
   *) echo 'The dedicated reader requires a matching HCI observation' >&2; exit 2 ;;
@@ -45,6 +50,8 @@ case "$gadget_lab:$layout" in
 esac
 if [[ "$ufs_lab" == 1 ]]; then
   artifact_root="$project_dir/artifacts/minimal-ack-ufs-lab"
+elif [[ "$ro" == 1 ]]; then
+  artifact_root="$project_dir/artifacts/minimal-ack-ufs-ro"
 elif [[ "$sdb" == 1 ]]; then
   artifact_root="$project_dir/artifacts/minimal-ack-ufs-sdb"
 elif [[ "$hci" == 1 ]]; then
@@ -117,9 +124,13 @@ python3 "$inputs/source-patches.py" --source "$source_dir" \
 verify_flags=()
 if [[ "$device" == 1 ]]; then
   verify_flags+=(--usb-device)
+  phone_fragments=("$project_dir/bringup/usb-gadget/lab.config" "$project_dir/bringup/usb-gadget/phone.config")
+  if [[ "$ro" == 1 ]]; then
+    verify_flags+=(--ufs-ro)
+    phone_fragments+=("$project_dir/bringup/ufs/ro.config")
+  fi
   bash "$source_dir/scripts/kconfig/merge_config.sh" -m -O "$task_temp" \
-    "$diagnostics/requested.config" "$project_dir/bringup/usb-gadget/lab.config" \
-    "$project_dir/bringup/usb-gadget/phone.config"
+    "$diagnostics/requested.config" "${phone_fragments[@]}"
   cp "$task_temp/.config" "$diagnostics/requested.config"
 fi
 if [[ "$gadget_lab" == 1 ]]; then
@@ -147,7 +158,11 @@ if [[ -n "$layout" ]]; then
   sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-rmx2121-layout-'"$layout"'"/' "$diagnostics/requested.config"
   if [[ "$device" == 1 ]]; then
     sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-rmx2121-usb-device"/' "$diagnostics/requested.config"
-    if [[ "$sdb" == 1 ]]; then
+    if [[ "$ro" == 1 ]]; then
+      sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-rmx2121-ufs-ro"/' "$diagnostics/requested.config"
+      ro_policy=("$project_dir/bringup/ufs/install-ro.py" "$source_dir" "$diagnostics/ro-inputs.json")
+      python3 "${ro_policy[@]}"
+    elif [[ "$sdb" == 1 ]]; then
       sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-rmx2121-ufs-sdb"/' "$diagnostics/requested.config"
     elif [[ "$hci" == 1 ]]; then
       sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-rmx2121-ufs-host-ro"/' "$diagnostics/requested.config"
@@ -206,8 +221,15 @@ git -C "$source_dir" status --porcelain > "$diagnostics/source-status-after.txt"
 if [[ "$ufs_lab" == 1 ]]; then
   python3 "${policy[@]}" --verify-and-restore
 fi
+if [[ "$ro" == 1 ]]; then
+  python3 "${ro_policy[@]}" --restore
+  git -C "$source_dir" status --porcelain > "$diagnostics/source-status-after-ro.txt"
+  cmp "$diagnostics/source-status-with-layout.txt" "$diagnostics/source-status-after-ro.txt"
+fi
 if [[ -n "$layout" ]]; then
-  cmp "$diagnostics/source-status-with-layout.txt" "$diagnostics/source-status-after.txt"
+  if [[ "$ro" != 1 ]]; then
+    cmp "$diagnostics/source-status-with-layout.txt" "$diagnostics/source-status-after.txt"
+  fi
   python3 "$layout_installer" --source "$source_dir" --mode "$layout" \
     --model "$layout_model" --diagnostics "$diagnostics" --verify-only
   git -C "$source_dir" show HEAD:arch/arm64/kernel/setup.c > "$source_dir/arch/arm64/kernel/setup.c"
@@ -225,6 +247,9 @@ if [[ -n "$layout" ]]; then
     fi
     if [[ "$hci" == 1 ]]; then
       rm "$source_dir/"arch/arm64/kernel/rmx2121-ufs-host-{readout,policy}.h
+    fi
+    if [[ "$ro" == 1 ]]; then
+      rm "$source_dir/arch/arm64/kernel/ro-board.h"
     fi
     if [[ "$sdb" == 1 ]]; then
       git -C "$source_dir" show HEAD:lib/crypto/Kconfig > "$source_dir/lib/crypto/Kconfig"
@@ -248,7 +273,7 @@ NOT an Android-compatible kernel. NOT a phone boot image. DO NOT FLASH.
 The build manifest records the enabled footprint of this variant.
 No phone testing is performed or authorized by this workflow.
 EOF
-python3 - "$kernel_outputs" "$diagnostics" "$layout" "$gadget_lab" "$device" "$ufs_lab" "$observe" "$hci" "$sdb" <<'PY'
+python3 - "$kernel_outputs" "$diagnostics" "$layout" "$gadget_lab" "$device" "$ufs_lab" "$observe" "$hci" "$sdb" "$ro" <<'PY'
 import gzip, hashlib, json, pathlib, re, struct, sys
 out, diag = map(pathlib.Path, sys.argv[1:3])
 layout = sys.argv[3]
@@ -268,6 +293,8 @@ if sys.argv[8] == "1":
     expected = "6.18.33-rmx2121-ufs-host-ro"
 if sys.argv[9] == "1":
     expected = "6.18.33-rmx2121-ufs-sdb"
+if sys.argv[10] == "1":
+    expected = "6.18.33-rmx2121-ufs-ro"
 assert release == expected, release
 image = (out / 'Image').read_bytes()
 assert len(image) >= 64 and image[56:60] == b'ARMd'
@@ -288,7 +315,12 @@ manifest = {'schema_version': 1, 'not_for_flashing': True, 'phone_boot_tested': 
             'toolchain_policy': target['toolchain_policy']}
 if layout:
     manifest['measured_fdt_layout'] = json.loads((diag / 'measured-fdt-inputs.json').read_text())
-if sys.argv[9] == "1":
+if sys.argv[10] == "1":
+    assert manifest["measured_fdt_layout"]["ufs_ro_host"]
+    assert not manifest["measured_fdt_layout"]["ufs_host_register_snapshot_only"]
+    manifest.update(ufs_ro_host=True, physical_ufs_tested=False, block_scsi_stack_enabled=True,
+                    inherited_link=True, storage_policy=json.loads((diag / "ro-inputs.json").read_bytes()))
+elif sys.argv[9] == "1":
     assert manifest["measured_fdt_layout"]["ufs_bounded_polled_reader"]
     assert not manifest["measured_fdt_layout"]["ufs_host_register_snapshot_only"]
     manifest.update(ufs_prerequisite_snapshot_only=False, ufs_host_register_snapshot_only=False,
