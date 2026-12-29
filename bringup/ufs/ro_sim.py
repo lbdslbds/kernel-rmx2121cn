@@ -1,6 +1,6 @@
 """QEMU-only PCI transport for the exact queue admission and completion code.
 
-Emulate just the firmware prerequisites missing from QEMU's UFSHCI model.
+Emulate firmware prerequisites and normalize QEMU's double-swapped segment length.
 Never load a phone tree, install a phone match, or adjust the command policy.
 """
 from pathlib import Path
@@ -65,6 +65,17 @@ def simulate(out, once):
     h = "drivers/ufs/core/ro-core.h"
     text = out[h].decode()
     text = once(text, "#include <linux/platform_device.h>", "#include <linux/pci.h>\n#include <linux/iopoll.h>")
+    # hw/ufs/lu.c ufs_build_scsi_response_upiu() applies cpu_to_be16
+    # before hw/ufs/ufs.c ufs_build_upiu_header() applies it a second time.
+    # Correct exactly the empty sense-length word in a successful virtual
+    # completion. Never change the DMA buffer or accept non-empty bad lengths.
+    text = once(text, "\tWRITE_ONCE(rr.last_result, cmd->result);",
+                """	if (seg == 0x200 && !cmd->result && !p->sr.sense_data_len &&
+	    !p->header.status && !p->header.response) {
+		pr_notice_once("virtual UFS normalized empty QEMU segment 512 -> 2\\n");
+		seg = 2;
+	}
+	WRITE_ONCE(rr.last_result, cmd->result);""")
     text = once(text, "\tatomic_cmpxchg(&rr.fault, 0, n);",
                 """	if (!atomic_cmpxchg(&rr.fault, 0, n))
 		pr_err("virtual UFS fault=%d site=%u opcode=%x len=%u issued=%d done=%d irq=%d\\n",

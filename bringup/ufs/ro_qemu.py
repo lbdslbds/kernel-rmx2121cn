@@ -155,6 +155,8 @@ def exercise(kernel, tools, negative, threading, guarded=False):
         require("gpt="+gpt in s and "private\nrejected\nEND1" in s, "ordered input and GPT")
         events = (tmp/"trace").read_text(errors="replace")
         if guarded:
+            print("Virtual opcode counts:",dict(Counter(row.split("ufs_exec_scsi_cmd ")[-1]
+                  for row in events.splitlines() if "ufs_exec_scsi_cmd" in row)))
             trace,guard = verify_queue(s,events,negative)
         else:
             trace = verify_trace(events,3)
@@ -163,6 +165,8 @@ def exercise(kernel, tools, negative, threading, guarded=False):
             require(checksum((tmp/"media"/f"lun{i}.raw").read_bytes())==u["sha256"],"changed backing")
         result = dict(negative=negative,threading=threading,backing_unchanged=True,trace=trace,guard=guard,
                       three_luns=True,uid=2000,wrong_token_and_order_rejected=True)
+        if guarded:
+            result.update(qemu_empty_sense_fix="normalized empty QEMU segment" in s)
         if negative:
             require("cleanup=0 mapped=0 mounted=0" in s and "RMXMAP1 step=5" not in s,"negative guard")
             result.update(metadata_rejected=True)
