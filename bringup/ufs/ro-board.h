@@ -2,7 +2,38 @@
 /* Only the measured board setup code can authorize registration. All
  * __initdata is consumed before init memory is freed. No media I/O here.
  */
+#include <linux/fwnode.h>
+#include <linux/of.h>
+#include <linux/property.h>
 extern int __init rmx_ro_register(u32 cap);
+
+/* This minimal kernel does not instantiate the PMIC's regulator children.
+ * A phandle to the unpopulated VEMC leaf otherwise permanently defers probe.
+ * Report just that absent supplier after validating the fixed rail and the
+ * measured handoff. Keep all power checks, clock device links and DT intact.
+ */
+static int __init rmx_ro_fixed_vcc(void)
+{
+	struct device_node *host, *vcc, *expected;
+	int err = -ENODEV;
+
+	BUILD_BUG_ON(IS_ENABLED(CONFIG_MMC) || IS_ENABLED(CONFIG_MODULES));
+	host = of_find_node_by_path("/ufshci@11270000");
+	if (!host)
+		return err;
+	vcc = of_parse_phandle(host, "vcc-supply", 0);
+	expected = of_find_node_by_path("/pwrap@10026000/mt6359-pmic/mt6359regulator/ldo_vemc");
+	if (of_property_read_bool(host, "vcc-fixed-regulator") &&
+	    vcc && vcc == expected && !of_get_child_count(vcc) &&
+	    of_device_is_available(vcc) && !of_fwnode_handle(vcc)->dev) {
+		fw_devlink_purge_absent_suppliers(of_fwnode_handle(vcc));
+		err = 0;
+	}
+	of_node_put(expected);
+	of_node_put(vcc);
+	of_node_put(host);
+	return err;
+}
 
 static int __init rmx_ro_admit(void)
 {
@@ -14,6 +45,8 @@ static int __init rmx_ro_admit(void)
 	    (v[RMX_HCI_HCS] & 63) != 15 || v[RMX_HCI_REF] != 3 ||
 	    v[RMX_HCI_TR_DB] || v[RMX_HCI_TM_DB] ||
 	    v[RMX_HCI_TR_RS] != 1 || v[RMX_HCI_TM_RS] != 1)
+		return -ENODEV;
+	if (rmx_ro_fixed_vcc())
 		return -ENODEV;
 	return rmx_ro_register(v[RMX_HCI_CAP]);
 }
