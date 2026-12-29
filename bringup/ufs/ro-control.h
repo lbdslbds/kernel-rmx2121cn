@@ -9,7 +9,7 @@ static ssize_t rmx_ro_show(struct kobject *k, struct kobj_attribute *a, char *bu
 			  "issued=%d done=%d denied=%d irqs=%d rescue=%d bad=%d hints=%d "
 			  "identify=%d gpt=%d lp=%d system=%d pgpt=%d plp=%d psystem=%d "
 			  "op=%u len=%u lba=%u result=%u ocs=%u seg=%u resid=%u stores=%u "
-			  "hcs=%u ie=%u pending=%u\n",
+			  "hcs=%u ie=%u pending=%u detail=%u\n",
 			  READ_ONCE(rr.stage), READ_ONCE(rr.site), READ_ONCE(rr.error),
 			  atomic_read(&rr.fault), !!READ_ONCE(rr.pdev),
 			  READ_ONCE(rr.owned), READ_ONCE(rr.stopped),
@@ -22,7 +22,7 @@ static ssize_t rmx_ro_show(struct kobject *k, struct kobj_attribute *a, char *bu
 			  READ_ONCE(rr.last_op), READ_ONCE(rr.last_len), READ_ONCE(rr.last_lba),
 			  READ_ONCE(rr.last_result), READ_ONCE(rr.last_ocs), READ_ONCE(rr.last_seg),
 			  READ_ONCE(rr.last_resid), READ_ONCE(rr.io.stores), READ_ONCE(rr.io.hcs),
-			  READ_ONCE(rr.io.ie), READ_ONCE(rr.io.pending));
+			  READ_ONCE(rr.io.ie), READ_ONCE(rr.io.pending), READ_ONCE(rr.reply_detail));
 }
 
 static ssize_t rmx_ro_step_store(struct kobject *k, struct kobj_attribute *a,

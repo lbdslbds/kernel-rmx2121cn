@@ -100,7 +100,7 @@ def verify_queue(s, events, negative):
             match = COMMAND.search(line)
             require(match and "slot 0," in line, "unknown slot or trace")
             lun, op = (int(x,16) for x in match.groups())
-            require(lun==2 and op in {0,3,0x12,0x25,0x5a,0x9e,0x28,0x88}, "unexpected LUN/opcode")
+            require(lun==2 and op in {0,3,0x12,0x25,0x9e,0x28,0x88}, "unexpected LUN/opcode or stream hint query")
             counts[f"{lun:02x}:{op:02x}"] += 1
     stages = [{key:int(value) for key,value in (pair.split("=") for pair in row.split()[1:])}
               for row in s.splitlines() if row.startswith("RMXRO1 ")]
@@ -111,7 +111,7 @@ def verify_queue(s, events, negative):
     last = stages[-1]
     sense = re.findall("virtual SCSI sense opcode=(..) key=(..) asc=(..) ascq=(..)",s)
     require(last["bad"]==len(sense) and last["bad"]<=last["identify"] and
-            all(op in ("00","5a") and key in ("06","05") for op,key,_,_ in sense),
+            all(op=="00" and key=="06" for op,key,_,_ in sense),
             "unexpected SCSI condition")
     require(last["done"]==sum(counts.values()) and last["stopped"]==1 and not last["owned"] and
             last["pgpt"]>=11 and last["plp"]==6 and (last["psystem"]==0 if negative else

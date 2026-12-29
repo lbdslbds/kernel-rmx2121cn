@@ -14,6 +14,7 @@ PINS = {CORE: "adbd577432025aa732ba57759d87e3f19041fc945fab73c85e5b95edf77c5898"
         DISK: "53dd5c28703698c5a90aa10d8aada073cedbcb3693b1cd738df01d8ea56eb7e9",
         CONFIG: "148886682f09c486eea3ae2ee7706882659189058f11fbe925cdbedf2744b7a3"}
 PROTOTYPES = """
+#include <scsi/scsi_devinfo.h>
 /* This configuration has exactly one host and no management interface. */
 static struct scsi_host_template rmx_ro_template;
 static bool rmx_admit_cmd(struct ufs_hba *hba, struct scsi_cmnd *cmd, int tag);
@@ -61,6 +62,12 @@ def generate(base):
 		ufshcd_lu_init(hba, sdev);
 		ufshcd_setup_links(hba, sdev);
 	}""")
+    # scsi_add_lun assigns sdev_bflags after sdev_init but before sdev_configure.
+    # Permanent stream hints have no role on a forced read-only disk.
+    anchor = "\tlim->dma_pad_mask = PRDT_DATA_BYTE_COUNT_PAD - 1;"
+    core = once(core, anchor, anchor + """
+	if (IS_ENABLED(CONFIG_RMX_UFS_RO))
+		sdev->sdev_bflags |= BLIST_SKIP_IO_HINTS;""")
     anchor = "\tstruct ufs_hw_queue *hwq = NULL;\n\n\tswitch (hba->ufshcd_state) {"
     core = once(core, anchor, """	struct ufs_hw_queue *hwq = NULL;
 

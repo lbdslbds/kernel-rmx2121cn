@@ -31,6 +31,7 @@ struct rmx_ro_dev {
 	atomic_t fault, denied, irqs, rescues, issued, completed, bad, hints;
 	atomic_t count[5], pages[5];
 	u32 last_op, last_len, last_lba, last_result, last_ocs, last_seg, last_resid;
+	u32 reply_detail;
 };
 
 static struct rmx_ro_dev rr;
@@ -81,10 +82,13 @@ static enum rmx_ro_kind rmx_cdb(struct scsi_cmnd *cmd)
 
 static bool rmx_admit_cmd(struct ufs_hba *hba, struct scsi_cmnd *cmd, int tag)
 {
-	WRITE_ONCE(rr.last_op, cmd->cmnd[0]);
-	WRITE_ONCE(rr.last_len, scsi_bufflen(cmd));
-	if (cmd->cmnd[0] == READ_10 || cmd->cmnd[0] == READ_16)
-		WRITE_ONCE(rr.last_lba, rmx_read_be32(cmd->cmnd + (cmd->cmnd[0] == READ_10 ? 2 : 6)));
+	/* Do not overwrite the faulting command with a later rejected retry. */
+	if (!atomic_read(&rr.fault)) {
+		WRITE_ONCE(rr.last_op, cmd->cmnd[0]);
+		WRITE_ONCE(rr.last_len, scsi_bufflen(cmd));
+		if (cmd->cmnd[0] == READ_10 || cmd->cmnd[0] == READ_16)
+			WRITE_ONCE(rr.last_lba, rmx_read_be32(cmd->cmnd + (cmd->cmnd[0] == READ_10 ? 2 : 6)));
+	}
 	if (hba != rr.hba || tag || cmd->device->channel || cmd->device->id ||
 	    hba->mcq_enabled || atomic_read(&rr.fault) || !READ_ONCE(rr.owned) ||
 	    !rmx_cdb(cmd) || (scsi_cmd_to_rq(cmd)->cmd_flags & REQ_POLLED)) {
@@ -173,6 +177,17 @@ static void rmx_check_reply(struct ufshcd_lrb *lrb)
 	WRITE_ONCE(rr.last_ocs, ocs);
 	WRITE_ONCE(rr.last_seg, seg);
 	WRITE_ONCE(rr.last_resid, resid);
+	/* Response byte and fixed-format sense key/ASC/ASCQ only. */
+	if (cmd->result || p->header.response) {
+		u32 detail = (u32)p->header.response << 24;
+
+		if (p->header.status == SAM_STAT_CHECK_CONDITION &&
+		    seg == 20 && be16_to_cpu(p->sr.sense_data_len) == 18 &&
+		    (p->sr.sense_data[0] & 0x7e) == 0x70)
+			detail |= ((p->sr.sense_data[2] & 15) << 16) |
+				  (p->sr.sense_data[12] << 8) | p->sr.sense_data[13];
+		WRITE_ONCE(rr.reply_detail, detail);
+	}
 	atomic_inc(&rr.completed);
 	/* GOOD may include an HPB notification. The standard handler ignores
 	 * its contents. Never request a mapping or derive an LBA from a hint.
