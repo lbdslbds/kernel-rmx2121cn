@@ -221,8 +221,11 @@ int main(void)
         check(n==sizeof(e),"events");
         if (e.type==FUNCTIONFS_SETUP) {
             // Stall unsupported control requests in the opposite direction.
-            if (e.u.setup.bRequestType & USB_DIR_IN) (void)read(ep0,NULL,0);
-            else (void)write(ep0,NULL,0);
+            ssize_t stall;
+            do {
+                stall = (e.u.setup.bRequestType & USB_DIR_IN) ?
+                    read(ep0,NULL,0) : write(ep0,NULL,0);
+            } while (stall < 0 && errno == EINTR);
             continue;
         }
         if (e.type!=FUNCTIONFS_ENABLE && e.type!=FUNCTIONFS_DISABLE && e.type!=FUNCTIONFS_UNBIND)
