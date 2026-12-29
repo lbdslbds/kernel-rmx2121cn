@@ -67,15 +67,33 @@ def simulate(out, once):
     text = once(text, "#include <linux/platform_device.h>", "#include <linux/pci.h>\n#include <linux/iopoll.h>")
     # hw/ufs/lu.c ufs_build_scsi_response_upiu() applies cpu_to_be16
     # before hw/ufs/ufs.c ufs_build_upiu_header() applies it a second time.
-    # Correct exactly the empty sense-length word in a successful virtual
-    # completion. Never change the DMA buffer or accept non-empty bad lengths.
+    # Accept only the two exact frame shapes with an independent sense
+    # length. QEMU also sets the UFS response byte to FAIL on CHECK CONDITION.
+    # Keep the real SCSI error and sense buffer for the midlayer to handle.
     text = once(text, "\tWRITE_ONCE(rr.last_result, cmd->result);",
-                """	if (seg == 0x200 && !cmd->result && !p->sr.sense_data_len &&
+                """	bool lab_sense = !media && seg == 0x1400 && cmd->result == SAM_STAT_CHECK_CONDITION &&
+		p->header.status == SAM_STAT_CHECK_CONDITION && p->header.response == 1 &&
+		be16_to_cpu(p->sr.sense_data_len) == 18 &&
+		(p->sr.sense_data[0] & 0x7f) == 0x70;
+
+	if (seg == 0x200 && !cmd->result && !p->sr.sense_data_len &&
 	    !p->header.status && !p->header.response) {
 		pr_notice_once("virtual UFS normalized empty QEMU segment 512 -> 2\\n");
 		seg = 2;
+	} else if (lab_sense) {
+		pr_notice("virtual SCSI sense opcode=%02x key=%02x asc=%02x ascq=%02x\\n",
+			  cmd->cmnd[0], p->sr.sense_data[2] & 15,
+			  p->sr.sense_data[12], p->sr.sense_data[13]);
+		seg = 20;
 	}
 	WRITE_ONCE(rr.last_result, cmd->result);""")
+    text = once(text, "p->header.response || (p->header.flags",
+                "(p->header.response && !lab_sense) || (p->header.flags")
+    text = once(text, "\t\trmx_fault(4);",
+                """		pr_err("virtual response op=%x rsp=%x status=%x seg=%u slen=%u flags=%x first=%x\\n",
+		       cmd->cmnd[0], p->header.response, p->header.status, seg,
+		       be16_to_cpu(p->sr.sense_data_len), p->header.flags, p->sr.sense_data[0]);
+		rmx_fault(4);""")
     text = once(text, "\tatomic_cmpxchg(&rr.fault, 0, n);",
                 """	if (!atomic_cmpxchg(&rr.fault, 0, n))
 		pr_err("virtual UFS fault=%d site=%u opcode=%x len=%u issued=%d done=%d irq=%d\\n",

@@ -106,14 +106,18 @@ def verify_queue(s, events, negative):
               for row in s.splitlines() if row.startswith("RMXRO1 ")]
     require([st["step"] for st in stages] == ([1,2,3,9] if negative else [1,2,3,4,5,5,9]), "kernel steps")
     for st in stages:
-        require(not any(st[k] for k in ("err","fault","denied","bad","rescue")) and
+        require(not any(st[k] for k in ("err","fault","denied","rescue")) and
                 st["issued"]==st["done"]==st["irqs"],"unbalanced completion")
     last = stages[-1]
+    sense = re.findall("virtual SCSI sense opcode=(..) key=(..) asc=(..) ascq=(..)",s)
+    require(last["bad"]==len(sense) and last["bad"]<=last["identify"] and
+            all(op in ("00","5a") and key in ("06","05") for op,key,_,_ in sense),
+            "unexpected SCSI condition")
     require(last["done"]==sum(counts.values()) and last["stopped"]==1 and not last["owned"] and
             last["pgpt"]>=11 and last["plp"]==6 and (last["psystem"]==0 if negative else
             last["psystem"]>=1024) and counts["02:12"] and counts["02:28"]+counts["02:88"],
             "invalid final counter or command trace")
-    return dict(scsi_lun_opcode=dict(counts),queries={},media_write_commands=0),stages
+    return dict(scsi_lun_opcode=dict(counts),queries={},media_write_commands=0,sense=sense),stages
 
 
 def exercise(kernel, tools, negative, threading, guarded=False):
@@ -150,13 +154,14 @@ def exercise(kernel, tools, negative, threading, guarded=False):
                     p.wait(timeout=10)
         s = log.read_text(errors="replace")
         print("\n".join(row for row in s.splitlines() if "RMXDEV1:" not in row)[-5000:])
-        require(s.count(ok)==1 and not any(x in s for x in ("RMX_TEST_FAIL","Kernel panic","Call trace:",
-                "WARNING: CPU","Oops:","I/O error, dev","LEAK")),"incomplete or unsafe guest")
-        require("gpt="+gpt in s and "private\nrejected\nEND1" in s, "ordered input and GPT")
         events = (tmp/"trace").read_text(errors="replace")
         if guarded:
             print("Virtual opcode counts:",dict(Counter(row.split("ufs_exec_scsi_cmd ")[-1]
                   for row in events.splitlines() if "ufs_exec_scsi_cmd" in row)))
+        require(s.count(ok)==1 and not any(x in s for x in ("RMX_TEST_FAIL","Kernel panic","Call trace:",
+                "WARNING: CPU","Oops:","I/O error, dev","LEAK")),"incomplete or unsafe guest")
+        require("gpt="+gpt in s and "private\nrejected\nEND1" in s, "ordered input and GPT")
+        if guarded:
             trace,guard = verify_queue(s,events,negative)
         else:
             trace = verify_trace(events,3)
