@@ -139,6 +139,9 @@ if [[ "$device" == 1 ]]; then
   phone_fragments=("$project_dir/bringup/usb-gadget/lab.config" "$project_dir/bringup/usb-gadget/phone.config")
   if [[ "$ro" == 1 ]]; then
     verify_flags+=(--ufs-ro)
+    if [[ "$mtk" == 1 ]]; then
+      verify_flags+=(--mtk-restart)
+    fi
     phone_fragments+=("$project_dir/bringup/ufs/ro.config")
   fi
   bash "$source_dir/scripts/kconfig/merge_config.sh" -m -O "$task_temp" \

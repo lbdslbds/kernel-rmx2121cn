@@ -45,6 +45,7 @@ def main():
     parser.add_argument("--usb-device", action="store_true")
     parser.add_argument("--ufs-lab", action="store_true")
     parser.add_argument("--ufs-ro", action="store_true")
+    parser.add_argument("--mtk-restart", action="store_true")
     parser.add_argument("--ro-sim", action="store_true")
     args = parser.parse_args()
     report = {"schema_version": 1, "passed": False, "errors": [],
@@ -101,6 +102,13 @@ def main():
             report["errors"].append({"expected_platform_families": expected_platforms,
                                      "enabled_platform_families": selected_platforms})
         expected_mtk = ["CONFIG_PHY_MTK_TPHY"] if args.usb_gadget_lab or args.usb_device else []
+        if args.mtk_restart:
+            if (not args.ufs_ro or not args.usb_device or args.ro_sim or args.ufs_lab or
+                    actual.get("CONFIG_LOCALVERSION") != '"-rmx2121-ufs-mtk"' or
+                    any(actual.get("CONFIG_" + key) != "y" for key in
+                        ("RMX_UFS_MTK_PM", "HAVE_ARM_SMCCC", "ARM64", "PM"))):
+                report["errors"].append("Unexpected MediaTek UFS restart configuration")
+            expected_mtk.append("CONFIG_RMX_UFS_MTK_PM")
         if args.ufs_lab:
             expected_mtk = sorted(expected_mtk + ["CONFIG_ARCH_MEDIATEK", "CONFIG_MTK_TIMER",
                                                   "CONFIG_PHY_MTK_UFS", "CONFIG_SCSI_UFS_MEDIATEK"])
