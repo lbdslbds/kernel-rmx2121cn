@@ -1,0 +1,57 @@
+name: ARM64 read-only system mount verification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  init:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    env:
+      LC_ALL: C.UTF-8
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify pinned PCI lab kernel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=52104827598
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .path == ".github/workflows/ufs-lab-kernel.yml" and .conclusion == "success" and
+            .event == "workflow_dispatch" and .head_branch == "main" and .head_repository.full_name == $repo and
+            .head_sha == "043ddb17acf9d265510e33d4bc0b2961b981319f"'
+          gh run download "$run" -n "rmx2121-ufs-lab-kernel-$run" -D "$RUNNER_TEMP/lab"
+          (cd "$RUNNER_TEMP/lab/kernel" && sha256sum -c SHA256SUMS)
+      - name: Build a static authenticated init and separate QEMU-only host
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y busybox-static gcc libc6-dev libssl-dev openssl qemu-system-arm erofs-utils
+          out="$RUNNER_TEMP/tools"
+          mkdir -p "$out" artifacts/boot-contract
+          dpkg-query -W busybox-static libssl-dev qemu-system-arm erofs-utils > artifacts/boot-contract/packages.txt
+          git rev-parse HEAD > artifacts/boot-contract/revision.txt
+          cd bringup/usb-gadget
+          gcc -O2 -Wall -Wextra -Werror -DRMX_RO_HELPER -static -s phone-init.c diag-adb.c ../ufs/ro-helper.c \
+            -lcrypto -pthread -ldl -o "$out/init"
+          gcc -O2 -Wall -Wextra -Werror -DRMX_RO_TEST -static -s qemu-adb-host.c -lcrypto -pthread -ldl -o "$out/host"
+          cp "$(command -v busybox)" "$out/busybox"
+          for file in "$out/init" "$out/host"; do
+            readelf -h "$file" | grep AArch64
+            if readelf -l "$file" | grep INTERP; then exit 1; fi
+          done
+          if grep -aEq 'RMX_RO_TEST_OK|test-only.pem|/simulated' "$out/init"; then exit 1; fi
+      - name: Check authenticated stages, GPT, LP, dm-linear, EROFS, digests and teardown
+        run: |
+          python3 -B -u bringup/ufs/ro_qemu.py "$RUNNER_TEMP/lab/kernel" "$RUNNER_TEMP/tools" artifacts/boot-contract/ro-qemu.json
+          cd artifacts/boot-contract
+          cp "$RUNNER_TEMP/tools/init" .
+          sha256sum init packages.txt revision.txt ro-qemu.json > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rmx2121-ufs-ro-init-${{ github.run_id }}
+          path: artifacts/
+          retention-days: 14

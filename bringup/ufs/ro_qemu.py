@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Run the exact ARM64 init and a separate test-only USB host on disposable PCI UFS media."""
+import argparse
+import gzip
+import hashlib
+import json
+from pathlib import Path
+import re
+import stat
+import struct
+import subprocess
+import tempfile
+import time
+
+import fixture
+import lp_fixture
+from qemu_lab import archive_entries, make_newc, inspect_newc, kernel_check, verify_trace, verify_guard
+
+LAB_REV = "043ddb17acf9d265510e33d4bc0b2961b981319f"
+LAB_SHA = "a4e2d39f3f27bbeb30485dc7dd01b3bbfa40fd8072d3c0f1bb13f544d113c7a2"
+PAGE = 4096
+NONCE = bytes(range(16,32))
+TOKEN = bytes(range(1,17))
+
+
+def require(ok, label):
+    if not ok:
+        raise RuntimeError(label)
+
+
+def checksum(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def build_media(tmp, negative):
+    root = tmp/"fs"
+    objects = {"/system/bin/init": b"\x7fELF"+hashlib.shake_256(b"synthetic init").digest(1780000),
+               "/system/etc/hosts": b"127.0.0.1 localhost\n", "/system/build.prop": b"synthetic=1\n"*2400,
+               "/system/bin/sh": b"NEVER EXECUTE"*22000}
+    for name, data in objects.items():
+        dest = root/name[1:]
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        dest.chmod(0o644)
+    (root/"init").symlink_to("/system/bin/init")
+    volume = tmp/"image"
+    subprocess.run(["mkfs.erofs","-zlz4","-C","16384","-T","1700000000","-U",
+                    "2295015a-5734-43d9-b8f8-d3cb43d4d76c",volume,root],check=True)
+    lp_fixture.PARTS = (("system","erofs",4,(1,)),)
+    payload = bytearray(lp_fixture.SIZE)
+    meta = lp_fixture.metadata()
+    payload[:len(meta)] = meta
+    fs = volume.read_bytes()
+    require(0 < len(fs) <= 4<<20, "synthetic EROFS bounds")
+    payload[1<<20:(1<<20)+len(fs)] = fs
+    objects["system"] = payload[1<<20:5<<20]
+    disk, _ = fixture.make_unit(2,fixture.DENSE_CASE,payload)
+    total = len(disk)//PAGE
+    gpt = [0,1,2,3,4,5,total-8,total-7,total-6,total-5,total-1]
+    pages = gpt + [256+n for n in (1,2,3,19,35,51)]
+    def digest(seq):
+        return hashlib.sha256(b"".join(struct.pack(">I",b)+disk[b*PAGE:(b+1)*PAGE] for b in seq)).digest()
+    layout = digest(pages)
+    plan = b"RMXMAP01" + TOKEN + struct.pack(">6I",total,256,4096,256,1024,64) + layout
+    if negative:
+        payload[(51*PAGE)+160] ^= 1
+    units = fixture.prepare(tmp/"media",fixture.DENSE_CASE,payload)
+    return plan, units, objects, digest(gpt).hex()
+
+
+def make_rd(tmp, tools, negative, plan):
+    key = tmp/"test-key.pem"
+    subprocess.run(["openssl","genpkey","-algorithm","RSA","-out",key,"-pkeyopt","rsa_keygen_bits:2048"],
+                   check=True,stderr=subprocess.DEVNULL)
+    pub = subprocess.check_output(["openssl","pkey","-in",key,"-pubout"])
+    entries = archive_entries((tools/"init").read_bytes())
+    for folder in ("bin","config","ffs","simulated"):
+        entries.append((folder,stat.S_IFDIR|0o755,b"",0,0))
+    for path, mode, data in [("test-only.pem",0o400,key.read_bytes()),("host.pem",0o400,pub),
+                             ("bin/busybox",0o755,(tools/"busybox").read_bytes()),
+                             ("launch",0o700,(tools/"host").read_bytes()),("ufs.plan",0o400,plan),
+                             ("simulated/rmx_ro_step",0o200,b"")]:
+        entries.append((path,stat.S_IFREG|mode,data,0,0))
+    if negative:
+        entries.append(("invalid-metadata",stat.S_IFREG|0o400,b"",0,0))
+    for a in ("sh","uname","id","cat","grep","sleep","sha256sum"):
+        entries.append(("bin/"+a,stat.S_IFLNK|0o777,b"busybox",0,0))
+    rd = make_newc(entries)
+    inspect_newc(rd,entries)
+    (tmp/"rd.gz").write_bytes(gzip.compress(rd,compresslevel=3))
+
+
+def exercise(kernel, tools, negative, threading):
+    with tempfile.TemporaryDirectory(prefix="ro-lab-") as directory:
+        tmp = Path(directory)
+        plan, units, objects, gpt = build_media(tmp,negative)
+        make_rd(tmp,tools,negative,plan)
+        (tmp/"events").write_text("ufs_exec_scsi_cmd\nufs_exec_query_cmd\n")
+        cmd = ["qemu-system-aarch64","-machine","virt,gic-version=3,highmem=off",
+               "-accel","tcg,thread="+threading,"-cpu","max","-smp","2","-m","768","-nodefaults",
+               "-display","none","-monitor","none","-serial","stdio","-nic","none","-no-reboot",
+               "-kernel",kernel/"Image","-initrd",tmp/"rd.gz","-append",
+               "console=ttyAMA0 rdinit=/launch loglevel=6 panic=-1 printk.devkmsg=on",
+               "-D",tmp/"trace","-trace","events="+str(tmp/"events"),"-device","ufs,id=ufs0"]
+        for i in range(3):
+            disk = tmp/"media"/f"lun{i}.raw"
+            disk.chmod(0o400)
+            cmd += ["-drive",f"if=none,id=drv{i},file={disk},format=raw,readonly=on",
+                    "-device",f"ufs-lu,bus=ufs0,drive=drv{i},lun={i}"]
+        ok = "RMX_NEGATIVE_OK" if negative else "RMX_RO_TEST_OK"
+        log = tmp/"console"
+        with log.open("wb") as output, subprocess.Popen(cmd,stdin=subprocess.DEVNULL,
+                                                        stdout=output,stderr=subprocess.STDOUT) as p:
+            try:
+                deadline = time.monotonic()+90
+                while time.monotonic()<deadline:
+                    raw = log.read_bytes()
+                    if ok.encode() in raw or b"RMX_TEST_FAIL" in raw or p.poll() is not None:
+                        break
+                    time.sleep(.15)
+            finally:
+                if p.poll() is None:
+                    p.terminate()
+                    p.wait(timeout=10)
+        s = log.read_text(errors="replace")
+        print("\n".join(row for row in s.splitlines() if "RMXDEV1:" not in row)[-5000:])
+        require(s.count(ok)==1 and not any(x in s for x in ("RMX_TEST_FAIL","Kernel panic","Call trace:",
+                "WARNING: CPU","Oops:","I/O error, dev","LEAK")),"incomplete or unsafe guest")
+        require("gpt="+gpt in s and "private\nrejected\nEND1" in s, "ordered input and GPT")
+        trace = verify_trace((tmp/"trace").read_text(errors="replace"),3)
+        guard = verify_guard(s,trace["queries"]["set_flag"])
+        for i,u in enumerate(units):
+            require(checksum((tmp/"media"/f"lun{i}.raw").read_bytes())==u["sha256"],"changed backing")
+        result = dict(negative=negative,threading=threading,backing_unchanged=True,trace=trace,guard=guard,
+                      three_luns=True,uid=2000,wrong_token_and_order_rejected=True)
+        if negative:
+            require("cleanup=0 mapped=0 mounted=0" in s and "RMXMAP1 step=5" not in s,"negative guard")
+            result.update(metadata_rejected=True)
+        else:
+            require("metadata="+plan[48:].hex() in s and "sectors=8192 target=linear ro=1" in s and
+                    "mounted=0 mapped=0 stopped=1" in s and "CLEAN\n" in s, "LP or cleanup")
+            require(s.count("path=/system_root type=erofs ro=1 nosuid=1 nodev=1 noexec=1")==3,"mount flags")
+            rows = re.findall(r"^object=(\S+) bytes=(\d+) sha256=([a-f0-9]{64}) bound=([a-f0-9]{64})$",s,re.M)
+            expected = [(k,str(len(v)),checksum(v),checksum(NONCE+k.encode()+b"\0"+v)) for k,v in objects.items()]
+            require(sorted(expected)==sorted(rows),"content proof")
+            for k in ("/system/etc/hosts","/system/bin/init"):
+                require(checksum(objects[k])+"  /system_root"+k in s,"unprivileged VFS verification")
+            result.update(mounted=True,read_only=True,unmounted=True,dm_removed=True,objects=len(rows),
+                          bytes=len(objects["system"]),shell_raw_access_denied=True)
+        return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("kernel",type=Path)
+    parser.add_argument("tools",type=Path)
+    parser.add_argument("out",type=Path)
+    args = parser.parse_args()
+    require(kernel_check(args.kernel,LAB_REV)==LAB_SHA,"unexpected lab image")
+    tests = [exercise(args.kernel,args.tools,bad,mode)
+             for bad,mode in ((False,"single"),(True,"single"),(False,"multi"))]
+    result = dict(lab_revision=LAB_REV,kernel_sha256=LAB_SHA,simulated=True,
+                  init_sha256=checksum((args.tools/"init").read_bytes()),tests=tests,
+                  real_mmio_tested=False,phone_driver_tested=False,stage_control="RAM sink",passed=True)
+    args.out.write_text(json.dumps(result,indent=2)+"\n")

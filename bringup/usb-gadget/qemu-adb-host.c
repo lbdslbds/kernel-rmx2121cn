@@ -17,6 +17,9 @@
 #define CHECK(x) do { if (!(x)) { dprintf(1,"RMX_TEST_FAIL file=%s line=%d errno=%d\n",__FILE__,__LINE__,errno); _exit(1); } } while (0)
 static int fd, in, out;
 static unsigned char data[4097];
+#ifdef RMX_RO_TEST
+static unsigned remote_id;
+#endif
 #ifdef RMX_UFS_LAB
 #include "../ufs/guest.h"
 static unsigned remote_id;
@@ -75,7 +78,7 @@ static unsigned recvpacket(const char *tag,unsigned *a)
     unsigned h[6];
     bulk(in,h,24);
     CHECK(!memcmp(h,tag,4) && h[5]==~h[0] && h[3]<=4096);
-#ifdef RMX_UFS_LAB
+#if defined(RMX_UFS_LAB) || defined(RMX_RO_TEST)
     remote_id=h[2];
 #endif
     if (h[3]) bulk(in,data,h[3]);
@@ -83,7 +86,7 @@ static unsigned recvpacket(const char *tag,unsigned *a)
     return h[3];
 }
 
-#ifdef RMX_UFS_LAB
+#if defined(RMX_UFS_LAB) || defined(RMX_RO_TEST)
 static unsigned followup(unsigned previous, char *cmd, const char *sentinel, char *reply, size_t room)
 {
     unsigned a;
@@ -100,7 +103,9 @@ static unsigned followup(unsigned previous, char *cmd, const char *sentinel, cha
     CHECK(!recvpacket("CLSE",&a) && a==local && remote_id==2);
     return local;
 }
+#endif
 
+#ifdef RMX_UFS_LAB
 // Stream actual binary data across the same authenticated dummy transport.
 // Only digests and byte counts reach the console. No access to a raw volume.
 static unsigned stream_file(unsigned previous, unsigned stream, const char *volume, unsigned mib)
@@ -130,6 +135,10 @@ static unsigned stream_file(unsigned previous, unsigned stream, const char *volu
     dprintf(1,"RMX_LP_STREAM %s bytes=%u packets=%u sha256=%s\n",volume,count,packets,hex);
     return local;
 }
+#endif
+
+#ifdef RMX_RO_TEST
+#include "../ufs/ro-adb-test.h"
 #endif
 
 int main(void)
@@ -167,6 +176,9 @@ int main(void)
           EVP_PKEY_CTX_set_signature_md(ctx,EVP_sha1())>0 && EVP_PKEY_sign(ctx,sig,&n,data,20)>0);
     sendpkt("AUTH",2,0,sig,n);
     CHECK(recvpacket("CNXN",&a)>0 && !strncmp((char *)data,"device::",8));
+#ifdef RMX_RO_TEST
+    return ro_exercise();
+#endif
 #ifdef RMX_UFS_LAB
     char cmd[]="shell:id -u; uname -r; "
                "for b in /sys/class/block/sd*; do d=${b##*/}; "

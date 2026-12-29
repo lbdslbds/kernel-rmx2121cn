@@ -27,6 +27,9 @@
 #define PATH_SIZE 256
 
 extern int serve_adb(int, int, const char *);
+#ifdef RMX_RO_HELPER
+extern void rmx_ro_helper(void);
+#endif
 
 struct usb_layout {
     struct usb_interface_descriptor intf;
@@ -180,6 +183,14 @@ int main(void)
     check(!mount("sysfs","/sys","sysfs",MS_NOSUID|MS_NODEV|MS_NOEXEC,NULL),"mount-sysfs");
     check(!mount("devtmpfs","/dev","devtmpfs",MS_NOSUID|MS_NOEXEC,NULL),"mount-dev");
     check(!mount("configfs","/config","configfs",0,NULL),"mount-config");
+#ifdef RMX_RO_HELPER
+    pid_t monitor=fork();
+    check(monitor>=0,"storage-helper");
+    if (!monitor) {
+        rmx_ro_helper();
+        _exit(0);
+    }
+#endif
     char udc[128]={0};
     controller(udc,sizeof(udc));
     stage("udc-found",1);
