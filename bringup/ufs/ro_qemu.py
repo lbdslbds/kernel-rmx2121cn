@@ -180,7 +180,12 @@ def exercise(kernel, tools, negative, threading, guarded=False):
         else:
             require("metadata="+plan[48:].hex() in s and "sectors=8192 target=linear ro=1" in s and
                     "mounted=0 mapped=0 stopped=1" in s and "CLEAN\n" in s, "LP or cleanup")
-            require(s.count("path=/system_root type=erofs ro=1 nosuid=1 nodev=1 noexec=1")==3,"mount flags")
+            flags = "path=/system_root type=erofs ro=1 nosuid=1 nodev=1 noexec=1 blocksize=4096"
+            checks = [row for row in s.splitlines() if row.startswith(("path=", "RMXMAP1 step=5",
+                      "RMXMAP1 step=6", "RMXMAP1 step=9", "object=system "))]
+            require(len(checks)==8 and checks[:5]==["RMXMAP1 step=5",flags,"RMXMAP1 step=6",flags,flags]
+                    and checks[5].startswith("object=system ") and checks[6:]==[flags,"RMXMAP1 step=9"],
+                    "mount flags before and after the mounted idle boundary and volume read")
             rows = re.findall(r"^object=(\S+) bytes=(\d+) sha256=([a-f0-9]{64}) bound=([a-f0-9]{64})$",s,re.M)
             expected = [(k,str(len(v)),checksum(v),checksum(NONCE+k.encode()+b"\0"+v)) for k,v in objects.items()]
             require(sorted(expected)==sorted(rows),"content proof")
