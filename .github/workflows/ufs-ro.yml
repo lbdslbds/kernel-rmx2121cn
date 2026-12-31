@@ -80,6 +80,8 @@ jobs:
           elif grep -aFq 'RMXMTK1' "$kernel/Image"; then exit 1; fi
           if [[ "$RMX_UFS_COLD" == 1 ]]; then
             grep -aFq 'RMXCOLD1' "$kernel/Image"
+            grep -aFq 'RMXORIGIN1' "$kernel/Image"
+            grep -w rmx_origin_show "$kernel/System.map"
             grep -w rmx_cold_show "$kernel/System.map"
             grep -w rmx_cold_bind "$kernel/System.map"
           elif grep -aFq 'RMXCOLD1' "$kernel/Image"; then exit 1; fi

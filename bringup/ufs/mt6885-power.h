@@ -45,6 +45,13 @@ struct rmx_cold {
 #define C_PDN		(1U << 23)
 #define C_MSDC		(6U << 16)
 #define C_UPD		(1U << 19)
+/* MT6359P on this board uses the second VEMC ELR at 0x1b4e.
+ * Codes from LSB: VEMC=8, VUFS=12, VA12=6, VA09=2. In particular
+ * the MT6359 non-P VEMC table does not describe this board.
+ * CON1 contains the 22-bit MSDCPLL PCW and the post-divider.
+ */
+#define C_BOARD_SEL	0x26c8U
+#define C_PLL_CON1	0x031d89d8U
 
 static inline bool rmx_cold_error(struct rmx_cold *c, u32 line)
 {
@@ -75,7 +82,7 @@ static inline bool rmx_cold_supplies(struct rmx_cold *c, struct rmx_supply *v)
 	       rmx_cold_pmic(c, 0xa20, &x));
 	r.ext = (x >> 8) & 1;
 	C_NEED(rmx_cold_pmic(c, 0x50, &x));
-	r.trap = x & 3;
+	r.trap = x;
 	sel[0] += 2 * (r.trap & 1);
 	for (i = 0; i < 4; i++) {
 		C_NEED(rmx_cold_pmic(c, rmx_ldo_ctl[i], &x));
@@ -113,11 +120,8 @@ static inline bool rmx_cold_rails(struct rmx_cold *c)
 	C_NEED(rmx_cold_supplies(c, &t) && rmx_same_supplies(p, &t) &&
 	       p->ext && (p->da & 8) && p->da == c->boot_rails);
 	missing = 15U ^ p->da;
-	C_NEED(!(missing & (p->enabled | p->lp)) &&
-	       (!(missing & 1) || (p->trap <= 1 && ((p->selectors & 15) == 10 ||
-		(p->selectors & 15) == 11 || (p->selectors & 15) == 13))) &&
-	       (!(missing & 2) || ((p->selectors >> 4) & 15) == 12) &&
-	       (!(missing & 4) || ((p->selectors >> 8) & 15) == 6));
+	C_NEED(!(missing & (p->enabled | p->lp)) && !p->lp &&
+	       p->trap == 1 && p->selectors == C_BOARD_SEL);
 	/* Existing, quiescent hardware must have been unobservable if
 	 * any rail is absent. First bring up the PHY supply, VCC last.
 	 */
@@ -185,9 +189,7 @@ static inline bool rmx_cold_pll_on(struct rmx_cold *c)
 	const struct rmx_power_io *io = c->hw;
 	u32 con, pwr;
 
-	C_NEED(c->pcw && c->pcw != ~0U && (c->pcw & 0x3fffff) &&
-	       (c->pcw & 0x3fffff) != 0x3fffff &&
-	       io->read(RMX_APMIXED, 0x354) == c->pcw);
+	C_NEED(c->pcw == C_PLL_CON1 && io->read(RMX_APMIXED, 0x354) == c->pcw);
 	if (c->pll == 3)
 		return true;
 	/* Only accept the stable, fully powered-down state. Use the
@@ -274,7 +276,9 @@ static inline bool rmx_cold_prepare(struct rmx_cold *c)
 	       (c->first_mux & 7) < 7 && (c->pll == 3 || c->pll == 4) &&
 	       (c->boot_hci == 1 ? !c->boot_supply :
 		((c->boot_hci == 4 || c->boot_hci == 8) && c->boot_supply == 1 + 2 * c->pll)));
-	C_NEED(rmx_cold_rails(c) && rmx_cold_gates(c) == c->first_gates &&
+	C_NEED(c->pcw == C_PLL_CON1 && (c->pll == 3 || (c->first_gates & C_SYS) == C_SYS) &&
+	       ((c->first_mux & 7) == 6 || (c->first_gates & C_SYS) == C_SYS) &&
+	       rmx_cold_rails(c) && rmx_cold_gates(c) == c->first_gates &&
 	       rmx_cold_mux(c) == c->first_mux && rmx_cold_pll(c) == c->pll);
 	c->phase = 2;
 	C_NEED(rmx_cold_pll_on(c) && rmx_cold_clocks(c) && rmx_cold_check(c, 0));

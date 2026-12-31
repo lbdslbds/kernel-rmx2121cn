@@ -66,6 +66,9 @@ def main():
     hci = os.environ.get("RMX_UFS_HCI_OBSERVE", "0") == "1"
     sdb = os.environ.get("RMX_UFS_SDB", "0") == "1"
     ro = os.environ.get("RMX_UFS_RO", "0") == "1"
+    cold = os.environ.get("RMX_UFS_COLD", "0") == "1"
+    if cold and not ro:
+        raise ValueError("Cold board instrumentation requires the physical read-only host")
     if ro and (sdb or not hci):
         raise ValueError("Read-only UFSHCD requires a separate host with both observers")
     if sdb and not hci:
@@ -102,6 +105,8 @@ def main():
                                 for name in ("host-readout.h", "host-policy.h")})
             if ro:
                 handoff[SETUP.with_name("ro-board.h")] = HERE.parent / "ufs" / "ro-board.h"
+                if cold:
+                    handoff[SETUP.with_name("boot-origin.h")] = HERE.parent / "ufs" / "boot-origin.h"
             if sdb:
                 handoff.update({SETUP.with_name(name): HERE.parent / "ufs" / name
                                 for name in ("sdb-command.h", "sdb-engine.h", "sdb-driver.h")})
@@ -174,6 +179,13 @@ def main():
 	}
 	if (!early_init_dt_scan(rmx_tree_buffer, __pa_symbol(rmx_tree_buffer))) {
 """.replace("LOG", LOG).rstrip("\n")
+        if cold:
+            # Only access the original tree after validation, while dt_virt
+            # is still mapped. Linux gets the sanitized copy as before.
+            split = "\n\t}\n\tif (!early_init_dt_scan("
+            if setup.count(split) != 1:
+                raise ValueError("unexpected handoff boundary")
+            setup = setup.replace(split, "\n\t\trmx_capture_origin(dt_virt);" + split)
         (source / SETUP).write_text(new.replace(anchor, setup), encoding="utf-8")
         shutil.copyfile(HERE / "fdt-measured-layout.h", source / INPUTS[1])
         if snapshot in inputs:

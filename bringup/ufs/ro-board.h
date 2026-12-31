@@ -7,8 +7,35 @@
 #include <linux/property.h>
 extern int __init rmx_ro_register(u32 cap);
 #ifdef CONFIG_RMX_UFS_COLD
+#include "boot-origin.h"
 extern int __init rmx_cold_bind(u32 gates, u32 mux, u32 rails, u32 state, u32 supply,
 				u32 ce, u32 cs, u32 ref, u32 running);
+
+static unsigned int rmx_origin_code __ro_after_init;
+
+static void __init rmx_capture_origin(const void *tree)
+{
+	int chosen = fdt_path_offset(tree, "/chosen"), len = 0;
+	const char *args;
+
+	if (chosen < 0)
+		return;
+	args = fdt_getprop(tree, chosen, "bootargs", &len);
+	rmx_origin_code = rmx_origin_parse(args, len);
+	pr_info("RMXORIGIN1 reason=%u\n", rmx_origin_code);
+}
+
+static ssize_t rmx_origin_show(struct kobject *k, struct kobj_attribute *a, char *buf)
+{
+	return sysfs_emit(buf, "RMXORIGIN1 reason=%u\n", rmx_origin_code);
+}
+static struct kobj_attribute rmx_origin_attr = __ATTR_RO(rmx_origin);
+
+static int __init rmx_publish_origin(void)
+{
+	return sysfs_create_file(kernel_kobj, &rmx_origin_attr.attr);
+}
+late_initcall(rmx_publish_origin);
 #endif
 
 /* This minimal kernel does not instantiate the PMIC's regulator children.

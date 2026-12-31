@@ -6,6 +6,7 @@
 #undef main
 #include "mt6885-phy.h"
 #include "mt6885-power.h"
+#include "boot-origin.h"
 
 static struct rmx_cold c;
 static u32 banks[3][1024], pm[0x2100], mp[0xc000 / 4];
@@ -131,9 +132,10 @@ static void init(u32 missing, u32 gates, u32 mux, bool off)
 	T(0xd0) = (T(0xd0) & ~0x870000U) | (mux << 16);
 	I(0xac) = (gates & ~32U) | 0x80000002;
 	I(0xc8) = (gates & 32) | 0x41;
-	P(0x350) = off ? 0x120 : 0x121; P(0x354) = 0x020e0000; P(0x35c) = off ? 2 : 1;
+	P(0x350) = off ? 0x120 : 0x121; P(0x354) = 0x031d89d8; P(0x35c) = off ? 2 : 1;
 	pm[0x40e] = 0x5aa5; pm[8] = 0x5930; pm[0xa20] = 0x100;
-	pm[0x1b4c] = 10; pm[0x2024] = 12 << 8; pm[0x1fc0] = 6 << 8; pm[0x204e] = 3 << 8;
+	pm[0x50] = 1; pm[0x1b4c] = 10; pm[0x1b4e] = 8;
+	pm[0x2024] = 12 << 8; pm[0x1fc0] = 6 << 8; pm[0x204e] = 2 << 8;
 	for (u32 i = 0; i < 4; i++)
 		pm[rmx_ldo_ctl[i]] = pm[rmx_ldo_ctl[i] + 4] = !(missing & (1U << i));
 }
@@ -153,11 +155,36 @@ static bool attempt(void)
 	return c.checkpoints == 0x27f && c.samples == 11;
 }
 
+static void check_origin(void)
+{
+#define ORIGIN(s) rmx_origin_parse(s, sizeof(s))
+#define POWER "androidboot.bootreason=PowerKey"
+	char buf[4097];
+
+	assert(ORIGIN(POWER) == 1 && ORIGIN("x=y   " POWER "\t foo") == 1);
+	assert(ORIGIN("androidboot.bootreason=reboot") == 2);
+	assert(ORIGIN("androidboot.bootreason=rtc") == 3);
+	assert(ORIGIN("androidboot.bootreason=usb") == 4);
+	assert(ORIGIN("androidboot.bootreason=charger") == 5);
+	assert(!ORIGIN(POWER " " POWER) && !ORIGIN("androidboot.bootreason= " POWER));
+	assert(!ORIGIN("other" POWER) && !ORIGIN(POWER "X") && !ORIGIN("\" " POWER " \""));
+	assert(!ORIGIN("x\0 " POWER) && !ORIGIN(POWER "\n") && !ORIGIN(POWER " \""));
+	assert(!rmx_origin_parse(NULL, 42) && !rmx_origin_parse(POWER, -1));
+	assert(!rmx_origin_parse(POWER, sizeof(POWER) - 1));
+	memset(buf, ' ', sizeof(buf));
+	memcpy(buf + 4096 - sizeof(POWER), POWER, sizeof(POWER));
+	assert(rmx_origin_parse(buf, 4096) == 1 && !rmx_origin_parse(buf, 4097));
+	puts("Boot origin: exact tokens, ambiguous inputs and bounds passed");
+#undef POWER
+#undef ORIGIN
+}
+
 int main(void)
 {
 	u32 i, j, calls, cases = 0;
 	const u32 gates[] = {0x800, 0x1000, 0x2000, 0x10000000, 0x20000000, 0x40000000, 32};
 
+	check_origin();
 	init(0, 0, 6, false);
 	assert(attempt() && !pm_en && c.clock_writes == 11 && !c.pll_start);
 	assert(!rmx_cold_cycle(&c));
@@ -206,7 +233,22 @@ int main(void)
 		assert(!attempt() && !low && !dispatch_count);
 	}
 	init(1, 0, 6, false); assert(!attempt() && !pm_en && !nwrite);
-	init(1, C_BRANCH, 0, true); pm[0x1b4c] = 0; assert(!attempt() && !pm_en);
+	for (i = 0; i < 16; i++) {
+		if (i == 8) continue;
+		init(1, C_BRANCH, 0, true); pm[0x1b4e] = i;
+		assert(!attempt() && !pm_en && !nwrite);
+	}
+	for (i = 0; i < 16; i++) {
+		init(7, C_BRANCH, 0, true); pm[0x50] ^= 1U << i;
+		assert(!attempt() && !pm_en && !nwrite);
+	}
+	for (i = 0; i < 32; i++) {
+		init(7, C_BRANCH, 0, true); P(0x354) ^= 1U << i;
+		assert(!attempt() && !pm_en && !nwrite);
+	}
+	init(1, C_BRANCH, 0, true); pm[0x204e] ^= 1U << 8; assert(!attempt() && !pm_en);
+	init(1, C_BRANCH, 0, true); pm[0x1c40] |= 2; assert(!attempt() && !pm_en);
+	puts("Board: 15 VEMC selectors, 16 trap faults, 32 CON1 faults and shared supply drift rejected");
 	init(2, C_BRANCH, 0, true); pm[0x2024] = 0; assert(!attempt() && !pm_en);
 	init(4, C_BRANCH, 0, true); pm[0x1fc0] = 0; assert(!attempt() && !pm_en);
 	init(8, C_BRANCH, 0, true); assert(!attempt() && !pm_en);
