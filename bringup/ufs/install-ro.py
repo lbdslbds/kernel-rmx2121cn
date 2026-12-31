@@ -37,7 +37,9 @@ def once(src, old, new):
     return src.replace(old, new)
 
 
-def generate(base, mtk=False):
+def generate(base, mtk=False, cold=False):
+    if cold and not mtk:
+        raise ValueError("cold setup requires the dedicated restart build")
     if {name: sha(data) for name, data in base.items()} != PINS:
         raise ValueError("unexpected ACK revision or dirty input")
     core = base[CORE].decode()
@@ -126,7 +128,11 @@ static int rmx_mtk_issue(struct ufs_hba *hba, struct ufshcd_lrb *lrb, u32 tag);
     out = {CORE: core.encode(), DISK: disk.encode(), CONFIG: cfg}
     if mtk:
         out[CONFIG] += b'\nconfig RMX_UFS_MTK_PM\n\tbool "MT6885 UFS link restart and controlled PM"\n\tdepends on RMX_UFS_RO && ARM64 && PM && HAVE_ARM_SMCCC\n'
-        for name in ("mtk-init.h", "mtk-link.h", "mtk-mgmt.h"):
+        headers = ["mtk-init.h", "mtk-link.h", "mtk-mgmt.h"]
+        if cold:
+            out[CONFIG] += b'\nconfig RMX_UFS_COLD\n\tbool "MT6885 host clocks and M-PHY initialization"\n\tdepends on RMX_UFS_MTK_PM\n'
+            headers.extend(["mt6885-phy.h", "mt6885-power.h", "mt6885-platform.h"])
+        for name in headers:
             out["drivers/ufs/core/" + name] = (HERE / name).read_bytes().replace(b"\r\n", b"\n")
     for name in ("ro-core.h", "ro-control.h", "ro-policy.h", "ro-handoff.h"):
         out["drivers/ufs/core/" + name] = (HERE / name).read_bytes().replace(b"\r\n", b"\n")
@@ -140,11 +146,12 @@ def main():
     p.add_argument("--restore", action="store_true")
     p.add_argument("--qemu", action="store_true")
     p.add_argument("--mtk", action="store_true")
+    p.add_argument("--cold", action="store_true")
     args = p.parse_args()
     if args.qemu and args.mtk:
         p.error("the physical MT6885 control plane is not a PCI controller")
     base = {n: subprocess.check_output(["git", "-C", args.source, "show", "HEAD:" + n]) for n in PINS}
-    outputs = generate(base, args.mtk)
+    outputs = generate(base, args.mtk, args.cold)
     if args.qemu:
         from ro_sim import simulate
         outputs = simulate(outputs, once)
@@ -157,6 +164,9 @@ def main():
         record.update(management=["NOP", "SET_FLAG(fDeviceInit)", "READ_FLAG(fDeviceInit)",
                                   "READ_DESC(device)", "READ_DESC(unit2)"],
                       inherited_link=False, mtk_reset=True, hibern8=True, refclock=True)
+    if args.cold:
+        record.update(host_clock_cycle=True, unipro_reset=True, mphy_reset=True, mphy_lanes=2,
+                      regulator_enable_only=True, voltage_changes=False, shared_pll_retune=False)
     for name, data in outputs.items():
         dest = args.source / name
         expected = data if args.restore else base.get(name)

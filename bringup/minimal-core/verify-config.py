@@ -46,6 +46,7 @@ def main():
     parser.add_argument("--ufs-lab", action="store_true")
     parser.add_argument("--ufs-ro", action="store_true")
     parser.add_argument("--mtk-restart", action="store_true")
+    parser.add_argument("--cold-host", action="store_true")
     parser.add_argument("--ro-sim", action="store_true")
     args = parser.parse_args()
     report = {"schema_version": 1, "passed": False, "errors": [],
@@ -102,9 +103,14 @@ def main():
             report["errors"].append({"expected_platform_families": expected_platforms,
                                      "enabled_platform_families": selected_platforms})
         expected_mtk = ["CONFIG_PHY_MTK_TPHY"] if args.usb_gadget_lab or args.usb_device else []
+        if (args.cold_host != (actual.get("CONFIG_RMX_UFS_COLD") == "y") or
+                args.cold_host and (not args.mtk_restart or any(actual.get("CONFIG_" + k) == "y"
+                  for k in ("MTK_PMIC_WRAP", "MFD_MT6397", "SCSI_UFS_CRYPTO")))):
+            report["errors"].append("Conflicting cold host configuration")
         if args.mtk_restart:
+            localversion = '"-rmx2121-ufs-cold"' if args.cold_host else '"-rmx2121-ufs-mtk"'
             if (not args.ufs_ro or not args.usb_device or args.ro_sim or args.ufs_lab or
-                    actual.get("CONFIG_LOCALVERSION") != '"-rmx2121-ufs-mtk"' or
+                    actual.get("CONFIG_LOCALVERSION") != localversion or
                     any(actual.get("CONFIG_" + key) != "y" for key in
                         ("RMX_UFS_MTK_PM", "HAVE_ARM_SMCCC", "ARM64", "PM"))):
                 report["errors"].append("Unexpected MediaTek UFS restart configuration")

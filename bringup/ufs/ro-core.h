@@ -50,7 +50,10 @@ static void rmx_writel(u32 reg, u32 value)
 
 static bool rmx_power(void)
 {
-	return !(readl(rr.infra + 0xac) & 0x70003800U) &&
+	/* An unused inline crypto engine may be gated in a cold handoff. */
+	u32 gates = IS_ENABLED(CONFIG_RMX_UFS_COLD) ? 0x50003800U : 0x70003800U;
+
+	return !(readl(rr.infra + 0xac) & gates) &&
 	       !(readl(rr.infra + 0xc8) & BIT(5)) &&
 	       ((readl(rr.top + 0xd0) >> 16) & 0x87) == 6 &&
 	       (readl(rr.pll + 0x350) & 1) && (readl(rr.pll + 0x35c) & 3) == 1;
@@ -463,6 +466,10 @@ static int rmx_ro_stop(void)
 		return -EIO;
 	rr.owned = false;
 	rr.stopped = true;
+#ifdef CONFIG_RMX_UFS_COLD
+	if (!rmx_cold_check(&rmx_board, 9))
+		return -EIO;
+#endif
 #ifdef CONFIG_RMX_UFS_MTK_PM
 	WRITE_ONCE(rmx_mtk.ready, false);
 	rmx_mtk.live = 0;

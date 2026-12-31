@@ -29,6 +29,10 @@ static void rmx_mtk_delay(u32 us)
 		usleep_range(us, us + us / 4);
 }
 
+#ifdef CONFIG_RMX_UFS_COLD
+#include "mt6885-platform.h"
+#endif
+
 static int rmx_mtk_reset_pin(bool high)
 {
 	struct arm_smccc_res res;
@@ -80,6 +84,9 @@ static const struct rmx_mtk_ops rmx_mtk_hw = {
 	.delay = rmx_mtk_delay, .reset_pin = rmx_mtk_reset_pin,
 	.hci_pulse = rmx_mtk_hci_pulse, .notify = rmx_mtk_notify,
 	.hce_start = rmx_mtk_start_hci, .dispatch = rmx_mtk_dispatch,
+#ifdef CONFIG_RMX_UFS_COLD
+	.cold_cycle = rmx_board_cycle, .tune = rmx_board_tune,
+#endif
 };
 
 static bool rmx_mtk_survey(struct rmx_handoff *o)
@@ -94,7 +101,11 @@ static bool rmx_mtk_survey(struct rmx_handoff *o)
 		return false;
 	rmx_mtk.io = o;
 	rmx_mtk.ops = &rmx_mtk_hw;
+#ifdef CONFIG_RMX_UFS_COLD
+	return rmx_board_survey(&rmx_mtk);
+#else
 	return rmx_mtk_inspect(&rmx_mtk);
+#endif
 }
 
 static bool rmx_mtk_may_compose(struct ufs_hba *hba)
@@ -359,6 +370,10 @@ static int rmx_mtk_init_host(struct ufs_hba *hba)
 	    !rmx_quiet(&rr.io, 1, 1, 0, 0) || !rmx_owned(&rr.io))
 		return -EIO;
 	rmx_idle_mask = BIT(3);
+#ifdef CONFIG_RMX_UFS_COLD
+	if (!rmx_board.complete || !rmx_cold_check(&rmx_board, 3))
+		return -EIO;
+#endif
 	WRITE_ONCE(s->ready, true);
 	return 0;
 }
@@ -400,6 +415,12 @@ static int rmx_mtk_idle_window(u32 stage)
 	rc = rmx_mtk_resume_link();
 	if (rc)
 		goto done;
+#ifdef CONFIG_RMX_UFS_COLD
+	if (!rmx_cold_check(&rmx_board, stage)) {
+		rc = -EIO;
+		goto done;
+	}
+#endif
 	if (atomic_read(&rr.fault) || s->cycles != stage - 2 ||
 	    !rmx_owned(&rr.io) || !rmx_quiet(&rr.io, 1, 1, 0, 0)) {
 		rc = -EIO;

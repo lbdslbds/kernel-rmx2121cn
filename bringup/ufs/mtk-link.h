@@ -13,6 +13,8 @@ struct rmx_mtk_ops {
 	int (*notify)(bool on);
 	void (*hce_start)(void);
 	void (*dispatch)(u32 op, u32 attr, u32 value);
+	bool (*cold_cycle)(void);
+	bool (*tune)(void);
 };
 
 struct rmx_link {
@@ -133,7 +135,12 @@ static inline bool rmx_mtk_ref_on(struct rmx_link *s)
 static inline bool rmx_mtk_reset(struct rmx_link *s)
 {
 	struct rmx_handoff *o = s->io;
+	bool cycle_ok = true;
 
+#ifdef CONFIG_RMX_UFS_COLD
+	MTK_REQUIRE(s->ops->cold_cycle && s->ops->tune);
+#endif
+	MTK_REQUIRE(!!s->ops->cold_cycle == !!s->ops->tune);
 	MTK_REQUIRE(s->phase == 2 && !s->line && rmx_bus_span(o->tr, 1024) &&
 		    rmx_bus_span(o->tm, 1024) && o->tr != o->tm && !((o->tr | o->tm) & 1023) &&
 		    rmx_mtk_snapshot(s, o->ie, o->pending));
@@ -157,25 +164,29 @@ static inline bool rmx_mtk_reset(struct rmx_link *s)
 		    !o->rd(RMX_TRS) && !o->rd(RMX_MRS) && !o->rd(RMX_IE));
 	s->disabled = 1;
 	s->phase = 5;
-	/* MT6885 OEM order. Always release immediately, including on denial.
-	 * Never touch a regulator, shared PLL, AES, MPHY or UniPro reset.
+	/* The full reset path holds the device in reset while the local
+	 * clocks are gated. Always release RST_n, even on power errors.
 	 */
 	s->low_rc = s->ops->reset_pin(false);
 	s->ops->delay(12);
+	if (!s->low_rc && s->ops->cold_cycle)
+		cycle_ok = s->ops->cold_cycle();
 	s->high_rc = s->ops->reset_pin(true);
 	s->ops->delay(12000);
-	MTK_REQUIRE(!s->low_rc && !s->high_rc);
+	MTK_REQUIRE(!s->low_rc && !s->high_rc && cycle_ok);
 	s->pin = 1;
 	s->phase = 6;
 	MTK_REQUIRE(rmx_mtk_base(o) && !o->rd(RMX_CE) && !o->rd(RMX_TRS) &&
 		    !o->rd(RMX_MRS) && !o->rd(RMX_IE));
-	s->ops->hci_pulse();
+	if (!s->ops->cold_cycle)
+		s->ops->hci_pulse();
 	s->pulse = 1;
 	MTK_REQUIRE(rmx_mtk_base(o) && !o->rd(RMX_CE) && !o->rd(RMX_TRS) &&
 		    !o->rd(RMX_MRS) && !o->rd(RMX_IE) && !o->rd(RMX_IS));
 	s->phase = 7;
 	s->last = o->rd(RMX_REF);
-	if (!s->last)
+	MTK_REQUIRE(s->last == 3 || !s->last);
+	if (!s->last || s->ops->cold_cycle)
 		MTK_REQUIRE(rmx_mtk_ref_on(s));
 	s->last = o->rd(RMX_REF);
 	MTK_REQUIRE(s->last == 3);
@@ -190,6 +201,8 @@ static inline bool rmx_mtk_reset(struct rmx_link *s)
 		    (s->down & 8) && rmx_mtk_base(o) && o->rd(RMX_REF) == 3 &&
 		    !o->rd(RMX_IE) && !o->rd(RMX_IS) && !o->rd(RMX_MRS) && !o->rd(RMX_TRS));
 	o->ag = o->rd(RMX_AG);
+	if (s->ops->tune)
+		MTK_REQUIRE(s->ops->tune() && rmx_mtk_base(o) && o->rd(RMX_CS) == s->down);
 	s->phase = 8;
 	return true;
 }

@@ -6,6 +6,10 @@
 #include <linux/of.h>
 #include <linux/property.h>
 extern int __init rmx_ro_register(u32 cap);
+#ifdef CONFIG_RMX_UFS_COLD
+extern int __init rmx_cold_bind(u32 gates, u32 mux, u32 rails, u32 state, u32 supply,
+				u32 ce, u32 cs, u32 ref, u32 running);
+#endif
 
 /* This minimal kernel does not instantiate the PMIC's regulator children.
  * A phandle to the unpopulated VEMC leaf otherwise permanently defers probe.
@@ -39,10 +43,18 @@ static int __init rmx_ro_admit(void)
 {
 	const u32 *v = rmx_hci_boot.values;
 
-	if (!rmx_ufs_fdt_ok || !rmx_mtu3_allowed ||
-	    rmx_hci_boot.state != RMX_HCI_SAMPLED || rmx_hci_boot.supply != 7 ||
-	    v[RMX_HCI_VER] != 0x200 || v[RMX_HCI_TR_DB] || v[RMX_HCI_TM_DB])
+	if (!rmx_ufs_fdt_ok || !rmx_mtu3_allowed || rmx_ufs_boot.state != RMX_UFS_SAMPLED)
 		return -ENODEV;
+#ifdef CONFIG_RMX_UFS_COLD
+	/* Only these two states skipped the HCI window completely. Reject
+	 * unstable or failed reads, even if a later retry might succeed.
+	 */
+	if (rmx_hci_boot.state != RMX_HCI_PREREQ && rmx_hci_boot.state != RMX_HCI_POWER_OFF)
+#endif
+		if (rmx_hci_boot.state != RMX_HCI_SAMPLED || rmx_hci_boot.supply != 7 ||
+		    v[RMX_HCI_CAP] != 0x3587071f || v[RMX_HCI_VER] != 0x200 ||
+		    v[RMX_HCI_TR_DB] || v[RMX_HCI_TM_DB])
+			return -ENODEV;
 #ifdef CONFIG_RMX_UFS_MTK_PM
 	/* Both an idle boot link and an inactive HCI are possible. Reject a
 	 * partial transition. The live survey repeats all checks before I/O.
@@ -61,6 +73,16 @@ static int __init rmx_ro_admit(void)
 #endif
 	if (rmx_ro_fixed_vcc())
 		return -ENODEV;
+#ifdef CONFIG_RMX_UFS_COLD
+	if (!(rmx_ufs_boot.rails & 8) ||
+	    rmx_cold_bind(rmx_ufs_boot.gated, rmx_ufs_boot.mux, rmx_ufs_boot.rails,
+			  rmx_hci_boot.state, rmx_hci_boot.supply, v[RMX_HCI_HCE],
+			  v[RMX_HCI_HCS], v[RMX_HCI_REF], v[RMX_HCI_TR_RS]))
+		return -ENODEV;
+	/* Expected identity only. Both live samples and ACK must match. */
+	return rmx_ro_register(0x3587071f);
+#else
 	return rmx_ro_register(v[RMX_HCI_CAP]);
+#endif
 }
 late_initcall_sync(rmx_ro_admit);

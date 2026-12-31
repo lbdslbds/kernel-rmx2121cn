@@ -6,6 +6,10 @@ on:
         description: Build the separate MT6885 link restart and runtime PM variant
         type: boolean
         default: false
+      cold:
+        description: Also initialize the board rails, UFS clocks and both M-PHY lanes
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -19,7 +23,8 @@ jobs:
       RMX_UFS_OBSERVE: "1"
       RMX_UFS_HCI_OBSERVE: "1"
       RMX_UFS_RO: "1"
-      RMX_UFS_MTK_PM: ${{ inputs.restart && '1' || '0' }}
+      RMX_UFS_MTK_PM: ${{ (inputs.restart || inputs.cold) && '1' || '0' }}
+      RMX_UFS_COLD: ${{ inputs.cold && '1' || '0' }}
       JOBS: "4"
       LC_ALL: C.UTF-8
       TZ: UTC
@@ -35,7 +40,7 @@ jobs:
         run: |
           mkdir -p artifacts/boot-contract/memory
           for cc in clang gcc; do
-            for unit in handoff host ro mtk; do
+            for unit in handoff host ro mtk mphy cold; do
               "$cc" -std=c11 -O2 -Wall -Wextra -Werror "bringup/ufs/test-$unit.c" -o "$RUNNER_TEMP/check-$unit"
               "$RUNNER_TEMP/check-$unit" | tee -a artifacts/boot-contract/ro-tests.txt
             done
@@ -46,6 +51,11 @@ jobs:
           clang -std=c11 -O1 -g -fsanitize=undefined,address -fno-sanitize-recover=all -Wall -Wextra -Werror \
             bringup/ufs/test-mtk.c -o "$RUNNER_TEMP/san-mtk"
           "$RUNNER_TEMP/san-mtk" | tee -a artifacts/boot-contract/ro-tests.txt
+          for unit in mphy cold; do
+            clang -std=c11 -O1 -g -fsanitize=undefined,address -fno-sanitize-recover=all -Wall -Wextra -Werror \
+              "bringup/ufs/test-$unit.c" -o "$RUNNER_TEMP/san-$unit"
+            "$RUNNER_TEMP/san-$unit" | tee -a artifacts/boot-contract/ro-tests.txt
+          done
           python3 -B -m unittest discover -s bringup/ufs -v
           python3 -B -m unittest discover -s bringup/usb-gadget
         shell: bash
@@ -68,6 +78,11 @@ jobs:
               grep -w "$sym" "$kernel/System.map"
             done
           elif grep -aFq 'RMXMTK1' "$kernel/Image"; then exit 1; fi
+          if [[ "$RMX_UFS_COLD" == 1 ]]; then
+            grep -aFq 'RMXCOLD1' "$kernel/Image"
+            grep -w rmx_cold_show "$kernel/System.map"
+            grep -w rmx_cold_bind "$kernel/System.map"
+          elif grep -aFq 'RMXCOLD1' "$kernel/Image"; then exit 1; fi
           if grep -Ew 'rmx_sdb_install|ufs_mtk_probe|ufs_mtk_phy_probe|ufshcd_pltfrm_init' "$kernel/System.map"; then exit 1; fi
           python3 bringup/mt6885/build-relocation-probe.py --image "$kernel/Image" \
             --manifest "$kernel/build-manifest.json" --out artifacts/observation-relocation

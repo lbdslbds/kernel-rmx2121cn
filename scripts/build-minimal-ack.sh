@@ -15,6 +15,11 @@ sdb="${RMX_UFS_SDB:-0}"
 ro="${RMX_UFS_RO:-0}"
 sim="${RMX_RO_SIM:-0}"
 mtk="${RMX_UFS_MTK_PM:-0}"
+cold="${RMX_UFS_COLD:-0}"
+case "$cold:$mtk" in
+  0:*|1:1) ;;
+  *) echo 'Cold host setup requires the physical MT6885 reset build' >&2; exit 2 ;;
+esac
 case "$mtk:$ro:$sim:$device" in
   0:*|1:1:0:1) ;;
   *) echo 'Unexpected MT6885 UFS reset mode' >&2; exit 2 ;;
@@ -141,6 +146,9 @@ if [[ "$device" == 1 ]]; then
     verify_flags+=(--ufs-ro)
     if [[ "$mtk" == 1 ]]; then
       verify_flags+=(--mtk-restart)
+      if [[ "$cold" == 1 ]]; then
+        verify_flags+=(--cold-host)
+      fi
     fi
     phone_fragments+=("$project_dir/bringup/ufs/ro.config")
   fi
@@ -187,6 +195,11 @@ if [[ -n "$layout" ]]; then
         sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-rmx2121-ufs-mtk"/' "$diagnostics/requested.config"
         echo 'CONFIG_RMX_UFS_MTK_PM=y' >> "$diagnostics/requested.config"
         ro_policy+=(--mtk)
+        if [[ "$cold" == 1 ]]; then
+          sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-rmx2121-ufs-cold"/' "$diagnostics/requested.config"
+          echo 'CONFIG_RMX_UFS_COLD=y' >> "$diagnostics/requested.config"
+          ro_policy+=(--cold)
+        fi
       fi
       python3 "${ro_policy[@]}"
     elif [[ "$sdb" == 1 ]]; then
@@ -303,7 +316,7 @@ NOT an Android-compatible kernel. NOT a phone boot image. DO NOT FLASH.
 The build manifest records the enabled footprint of this variant.
 No phone testing is performed or authorized by this workflow.
 EOF
-python3 - "$kernel_outputs" "$diagnostics" "$layout" "$gadget_lab" "$device" "$ufs_lab" "$observe" "$hci" "$sdb" "$ro" "$sim" "$mtk" <<'PY'
+python3 - "$kernel_outputs" "$diagnostics" "$layout" "$gadget_lab" "$device" "$ufs_lab" "$observe" "$hci" "$sdb" "$ro" "$sim" "$mtk" "$cold" <<'PY'
 import gzip, hashlib, json, pathlib, re, struct, sys
 out, diag = map(pathlib.Path, sys.argv[1:3])
 layout = sys.argv[3]
@@ -331,6 +344,10 @@ restart = sys.argv[12] == "1"
 if restart:
     expected = "6.18.33-rmx2121-ufs-mtk"
     assert 'CONFIG_RMX_UFS_MTK_PM=y' in (out / 'final.config').read_text().splitlines()
+cold = sys.argv[13] == "1"
+if cold:
+    expected = "6.18.33-rmx2121-ufs-cold"
+    assert restart and 'CONFIG_RMX_UFS_COLD=y' in (out / 'final.config').read_text().splitlines()
 assert release == expected, release
 image = (out / 'Image').read_bytes()
 assert len(image) >= 64 and image[56:60] == b'ARMd'
@@ -359,6 +376,9 @@ if sys.argv[10] == "1":
     if restart:
         assert manifest["storage_policy"]["mtk_reset"] and not manifest["storage_policy"]["media_writes"]
         manifest.update(mtk_link_restart=True, runtime_pm_test=True)
+        if cold:
+            assert manifest["storage_policy"]["host_clock_cycle"] and manifest["storage_policy"]["mphy_reset"]
+            manifest.update(cold_host_init=True, physical_power_cycle_tested=False)
 elif sys.argv[9] == "1":
     assert manifest["measured_fdt_layout"]["ufs_bounded_polled_reader"]
     assert not manifest["measured_fdt_layout"]["ufs_host_register_snapshot_only"]
