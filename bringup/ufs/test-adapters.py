@@ -65,12 +65,42 @@ def prepare(folder, include):
         (folder / name).write_text(text, encoding="utf-8", newline="\n")
 
 
-def run(folder, unit, cc, flags):
+def run(folder, unit, cc, flags, *args):
     output = folder / ("test-" + unit + ".exe")
     subprocess.run([cc, "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
                     *flags, "-I", str(folder), "-I", str(HERE),
                     str(HERE / f"test-{unit}-adapter.c"), "-o", str(output)], check=True)
-    return subprocess.check_output([str(output)], timeout=60).replace(b"\r\n", b"\n")
+    return subprocess.check_output([str(output), *args], timeout=60).replace(b"\r\n", b"\n")
+
+
+def check_main(trace):
+    lines = trace.splitlines()
+    if len(lines) != 240 * 7 * 2:
+        raise ValueError("incomplete source trace")
+    unprogrammed = 0
+    for i in range(0, len(lines), 2):
+        step, label, *fields = lines[i].split()
+        step2, label2, *board = lines[i+1].split()
+        src = {k: int(v) for k, v in (item.split(b"=") for item in fields)}
+        cold = {k: int(v) for k, v in (item.split(b"=") for item in board)}
+        n = int(step)
+        if n != (1, 2, 3, 4, 5, 6, 9)[(i//2) % 7] or step != step2 or label != b"RMXSRC1" or label2 != b"RMXCOLD1":
+            raise ValueError("bad source sequence")
+        if n == 1:
+            if any(src.values()):
+                raise ValueError("early source action")
+            continue
+        selected = 4 if n >= 3 or cold[b"boot_gates"] & 0x50000800 == 0x50000800 else 6
+        mask = 7 if n == 9 else 3 if n >= 3 else 1
+        if (src[b"selected"] != selected or cold[b"mux_on"] != selected or src[b"target"] != 4 or
+                src[b"khz"] != 182000 or src[b"meter"] != mask or src[b"restored"] != mask or
+                src[b"checked"] != cold[b"checkpoints"] or cold[b"line"] or cold[b"pll_start"]):
+            raise ValueError("parent or meter error")
+        if n == 9:
+            unprogrammed += int(cold[b"pcw"] == 0 and cold[b"pll"] == 4)
+    if unprogrammed != 112:
+        raise ValueError("missing unprogrammed MSDCPLL coverage")
+    return dict(mainpll_profiles=240, msdc_unprogrammed=unprogrammed, source_sha256=sha256(trace).hexdigest())
 
 
 def check(board, port):
@@ -121,7 +151,8 @@ def main():
         for cc, flags in builds:
             board = run(folder, "board", cc, flags)
             port = run(folder, "port", cc, flags)
-            results.append(check(board, port))
+            results.append(dict(**check(board, port),
+                                **check_main(run(folder, "board", cc, flags, "--mainpll"))))
         if any(r != results[0] for r in results):
             raise ValueError("host adapter traces changed between compilers")
         print("RMX_ADAPTERS", json.dumps(dict(results[0], builds=len(builds)), sort_keys=True))

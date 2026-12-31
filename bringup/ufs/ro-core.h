@@ -37,6 +37,11 @@ struct rmx_ro_dev {
 
 static struct rmx_ro_dev rr;
 static DEFINE_MUTEX(rmx_ro_lock);
+#ifdef CONFIG_RMX_UFS_COLD
+#include "mt6885-phy.h"
+#include "mt6885-power.h"
+static struct rmx_cold rmx_board;
+#endif
 
 static u32 rmx_readl(u32 reg)
 {
@@ -53,6 +58,12 @@ static bool rmx_power(void)
 	/* An unused inline crypto engine may be gated in a cold handoff. */
 	u32 gates = IS_ENABLED(CONFIG_RMX_UFS_COLD) ? 0x50003800U : 0x70003800U;
 
+#ifdef CONFIG_RMX_UFS_COLD
+	if (rmx_board.src.selected)
+		return rmx_source_live(&rmx_board) &&
+		       rmx_cold_mux(&rmx_board) == rmx_board.src.selected &&
+		       rmx_cold_gates(&rmx_board) == (rmx_board.boot_gates & C_AES);
+#endif
 	return !(readl(rr.infra + 0xac) & gates) &&
 	       !(readl(rr.infra + 0xc8) & BIT(5)) &&
 	       ((readl(rr.top + 0xd0) >> 16) & 0x87) == 6 &&

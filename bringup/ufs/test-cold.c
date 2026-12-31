@@ -37,7 +37,7 @@ static void poke(enum rmx_bank bank, u32 offset, u32 v)
 	} else if (bank == RMX_TOP) {
 		assert((offset == 8 && v == (1U << 19)) ||
 		       (offset == 0xd8 && (v == 0x70000 || v == 0x800000)) ||
-		       (offset == 0xd4 && (v == 0x60000 || v == 0x800000)));
+		       (offset == 0xd4 && (v == 0x60000 || v == 0x40000 || v == 0x800000)));
 		if (offset == 0xd4) T(0xd0) |= v;
 		if (offset == 0xd8) T(0xd0) &= ~v;
 	} else {

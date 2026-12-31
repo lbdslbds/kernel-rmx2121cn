@@ -19,6 +19,12 @@ struct rmx_supply {
 	u32 da, enabled, lp, selectors, trap, ext;
 };
 
+struct rmx_source {
+	u32 main_con, main_pcw, main_pwr, khz, users, target, initial, selected;
+	u32 pg, oc, op[4], cfg[4], votes, checked;
+	u32 raw[3], measured[3], meter, restored;
+};
+
 struct rmx_cold {
 	const struct rmx_power_io *hw;
 	u32 boot_gates, boot_mux, boot_rails, boot_hci, boot_supply;
@@ -28,6 +34,7 @@ struct rmx_cold {
 	u32 restored, rollback, ref_on, complete, checkpoints;
 	struct rmx_supply pre, active;
 	struct rmx_phy_result phy;
+	struct rmx_source src;
 };
 
 /* MT6885 differs from MT8192. CLK_CFG_12[18:16] and UPDATE1[19].
@@ -43,7 +50,8 @@ struct rmx_cold {
 #define C_RESET		(C_RHCI | C_RLINK)
 #define C_MUX		(7U << 16)
 #define C_PDN		(1U << 23)
-#define C_MSDC		(6U << 16)
+#define C_MAIN_DIV12	4U
+#define C_MSDC_DIV2	6U
 #define C_UPD		(1U << 19)
 /* MT6359P on this board uses the second VEMC ELR at 0x1b4e.
  * Codes from LSB: VEMC=8, VUFS=12, VA12=6, VA09=2. In particular
@@ -178,6 +186,157 @@ static inline u32 rmx_cold_pll(struct rmx_cold *c)
 	return con == ~0U || pwr == ~0U ? ~0U : (con & 1) | ((pwr & 3) << 1);
 }
 
+/* MT6885 CLK_CFG_6 SPI, CLK_CFG_7 MSDC50_0 and MSDC30_1. Count even a
+ * gated selection as a possible consumer. Never retune a shared PLL.
+ */
+static inline u32 rmx_msdc_users(struct rmx_cold *c)
+{
+	u32 spi = c->hw->read(RMX_TOP, 0x70), card = c->hw->read(RMX_TOP, 0x80);
+	u32 a = (card >> 8) & 7, b = (card >> 16) & 7;
+
+	if (spi == ~0U || card == ~0U)
+		return ~0U;
+	return (((spi >> 24) & 3) == 3) | ((a == 1 || a == 2) << 1) | ((b == 4) << 2);
+}
+
+static inline bool rmx_main_live(struct rmx_cold *c)
+{
+	struct rmx_source *s = &c->src;
+
+	return s->khz && c->hw->read(RMX_APMIXED, 0x340) == s->main_con &&
+	       c->hw->read(RMX_APMIXED, 0x344) == s->main_pcw &&
+	       c->hw->read(RMX_APMIXED, 0x34c) == s->main_pwr;
+}
+
+static inline bool rmx_source_live(struct rmx_cold *c)
+{
+	if (c->src.selected == C_MAIN_DIV12)
+		return rmx_main_live(c);
+	return c->src.selected == C_MSDC_DIV2 && rmx_cold_pll(c) == 3 &&
+	       c->pcw == C_PLL_CON1 && c->hw->read(RMX_APMIXED, 0x354) == c->pcw;
+}
+
+/* MAINPLL is an always-on system clock. A running HCI must first be
+ * stopped on its original clock. An isolated one can start on MAINPLL
+ * even when MSDCPLL has never had its frequency word programmed.
+ */
+static inline bool rmx_source_plan(struct rmx_cold *c)
+{
+	struct rmx_source *s = &c->src;
+	bool isolated = (c->first_gates & C_SYS) == C_SYS;
+	u32 mux = c->first_mux & 7;
+	u64 rate;
+
+	s->users = rmx_msdc_users(c);
+	s->main_con = c->hw->read(RMX_APMIXED, 0x340);
+	s->main_pcw = c->hw->read(RMX_APMIXED, 0x344);
+	s->main_pwr = c->hw->read(RMX_APMIXED, 0x34c);
+	C_NEED(s->main_con != ~0U && s->main_pcw != ~0U && s->main_pwr != ~0U &&
+	       s->users != ~0U);
+	s->target = C_MSDC_DIV2;
+	if ((s->main_con & 1) && (s->main_pwr & 3) == 1) {
+		rate = (u64)(s->main_pcw & 0x3fffff) * 26000;
+		s->khz = rate / ((12U << 14) << ((s->main_pcw >> 24) & 7));
+		C_NEED(s->khz >= 166000 && s->khz <= 208000);
+		c->hw->delay(50);
+		C_NEED(rmx_main_live(c));
+		s->target = C_MAIN_DIV12;
+	}
+	s->initial = isolated ? s->target : mux;
+	s->selected = s->initial;
+	if (s->initial == C_MAIN_DIV12)
+		return rmx_main_live(c);
+	C_NEED(s->initial == C_MSDC_DIV2 && c->pcw == C_PLL_CON1 &&
+	       (c->pll == 3 || (c->pll == 4 && isolated && !s->users)));
+	return true;
+}
+
+/* Sample the live MT6359P comparator outputs, not the latched startup
+ * history. Preserve OP_EN / OP_CFG independently of the CON0 request.
+ */
+static inline bool rmx_source_rails(struct rmx_cold *c, u32 step)
+{
+	struct rmx_source *s = &c->src;
+	u32 i, pg, oc, en, cfg;
+
+	C_NEED(rmx_cold_pmic(c, 0x98c, &pg) && rmx_cold_pmic(c, 0x1fa0, &oc));
+	pg = ((pg >> 4) & 1) | ((pg >> 5) & 2) | ((pg >> 9) & 12);
+	oc = (oc >> 8) & 1;
+	if (!step) {
+		s->pg = pg;
+		s->oc = oc;
+	}
+	C_NEED(s->pg == pg && s->oc == oc);
+	for (i = 0; i < 4; i++) {
+		C_NEED(rmx_cold_pmic(c, rmx_ldo_ctl[i] + 6, &en) &&
+		       rmx_cold_pmic(c, rmx_ldo_ctl[i] + 12, &cfg));
+		if (!step) {
+			s->op[i] = en;
+			s->cfg[i] = cfg;
+			if (en & 0x7fff)
+				s->votes |= 1U << i;
+		}
+		C_NEED(s->op[i] == en && s->cfg[i] == cfg);
+	}
+	s->checked |= 1U << step;
+	return true;
+}
+
+/* TOPCKGEN CKGEN 51 (ufs_sel), /4, 1024 cycles of 26 MHz. Claim only an
+ * idle meter. The selector, prescaler and control must all be restored
+ * even on timeout. A completion without a busy edge may be stale.
+ */
+static inline bool rmx_source_meter(struct rmx_cold *c, u32 idx)
+{
+	const struct rmx_power_io *io = c->hw;
+	struct rmx_source *s = &c->src;
+	u32 dbg, misc, sel, div, expected, pass, n, ctl, raw = 0;
+
+	C_NEED(idx < 3 && !(s->meter & (1U << idx)) && !io->read(RMX_TOP, 0x220));
+	dbg = io->read(RMX_TOP, 0x17c);
+	misc = io->read(RMX_TOP, 0x140);
+	sel = (dbg & 0xffffc0fcU) | (51U << 8) | 1;
+	div = (misc & 0xffffffU) | (3U << 24);
+	C_NEED(dbg != ~0U && misc != ~0U && !io->read(RMX_TOP, 0x220));
+	io->write(RMX_TOP, 0x17c, sel);
+	io->write(RMX_TOP, 0x140, div);
+	if (io->read(RMX_TOP, 0x17c) != sel || io->read(RMX_TOP, 0x140) != div)
+		goto restore;
+	for (pass = 0; pass < 2; pass++) {
+		io->write(RMX_TOP, 0x220, 0x1000);
+		io->write(RMX_TOP, 0x220, 0x1010);
+		for (n = 0; n <= 30; n++) {
+			ctl = io->read(RMX_TOP, 0x220);
+			if (ctl == ~0U)
+				goto restore;
+			if (!(ctl & 16))
+				break;
+			io->delay(10);
+		}
+		if (n > 30)
+			goto restore;
+		if (n) {
+			raw = io->read(RMX_TOP, 0x224) & 0xffff;
+			break;
+		}
+		io->write(RMX_TOP, 0x220, 0);
+	}
+restore:
+	io->write(RMX_TOP, 0x220, 0);
+	io->write(RMX_TOP, 0x17c, dbg);
+	io->write(RMX_TOP, 0x140, misc);
+	s->raw[idx] = raw;
+	s->measured[idx] = raw * 26000 / 1024 * 4;
+	C_NEED(!io->read(RMX_TOP, 0x220) && io->read(RMX_TOP, 0x17c) == dbg &&
+	       io->read(RMX_TOP, 0x140) == misc);
+	s->restored |= 1U << idx;
+	expected = s->selected == C_MAIN_DIV12 ? s->khz : 192000;
+	C_NEED(s->measured[idx] >= expected - expected / 50 &&
+	       s->measured[idx] <= expected + expected / 50);
+	s->meter |= 1U << idx;
+	return true;
+}
+
 static inline void rmx_clock_write(struct rmx_cold *c, enum rmx_bank bank, u32 r, u32 v)
 {
 	c->hw->write(bank, r, v);
@@ -195,7 +354,7 @@ static inline bool rmx_cold_pll_on(struct rmx_cold *c)
 	/* Only accept the stable, fully powered-down state. Use the
 	 * existing divider and PCW. Do not switch a live consumer.
 	 */
-	C_NEED(c->pll == 4 && (c->first_gates & C_SYS) == C_SYS);
+	C_NEED(c->pll == 4 && (c->first_gates & C_SYS) == C_SYS && !rmx_msdc_users(c));
 	con = io->read(RMX_APMIXED, 0x350);
 	pwr = io->read(RMX_APMIXED, 0x35c);
 	C_NEED(!(con & 1) && (pwr & 3) == 2);
@@ -216,7 +375,7 @@ static inline void rmx_cold_parent(struct rmx_cold *c, bool fast)
 {
 	rmx_clock_write(c, RMX_TOP, 0xd8, C_MUX);
 	if (fast)
-		rmx_clock_write(c, RMX_TOP, 0xd4, C_MSDC);
+		rmx_clock_write(c, RMX_TOP, 0xd4, c->src.selected << 16);
 	rmx_clock_write(c, RMX_TOP, 8, C_UPD);
 	c->hw->delay(10);
 }
@@ -225,9 +384,8 @@ static inline bool rmx_cold_clocks(struct rmx_cold *c)
 {
 	u32 gates = rmx_cold_gates(c), mux = rmx_cold_mux(c);
 
-	C_NEED(gates != ~0U && (mux & 7) < 7 && rmx_cold_pll(c) == 3 &&
-	       c->hw->read(RMX_APMIXED, 0x354) == c->pcw);
-	if ((mux & 7) != 6) {
+	C_NEED(gates != ~0U && (mux & 7) < 7 && rmx_source_live(c));
+	if ((mux & 7) != c->src.selected) {
 		C_NEED((gates & C_SYS) == C_SYS);
 		rmx_cold_parent(c, true);
 	}
@@ -235,7 +393,7 @@ static inline bool rmx_cold_clocks(struct rmx_cold *c)
 		rmx_clock_write(c, RMX_TOP, 0xd8, C_PDN);
 	c->hw->delay(10);
 	c->mux_on = rmx_cold_mux(c);
-	C_NEED(c->mux_on == 6);
+	C_NEED(c->mux_on == c->src.selected);
 	if (gates & C_CG3)
 		rmx_clock_write(c, RMX_INFRA, 0xc4, C_CG3);
 	if (gates & C_CG2)
@@ -252,9 +410,15 @@ static inline bool rmx_cold_check(struct rmx_cold *c, u32 step)
 
 	C_NEED(!c->line && step < 10 && !(c->checkpoints & (1U << step)) &&
 	       rmx_cold_supplies(c, &r) && rmx_same_supplies(&c->active, &r) &&
-	       rmx_cold_pll(c) == 3 && c->hw->read(RMX_APMIXED, 0x354) == c->pcw &&
-	       rmx_cold_mux(c) == 6 && rmx_cold_gates(c) == (c->boot_gates & C_AES) &&
+	       rmx_source_live(c) && rmx_cold_mux(c) == c->src.selected &&
+	       rmx_cold_gates(c) == (c->boot_gates & C_AES) &&
 	       !rmx_cold_rst(c));
+	if (c->src.target == C_MAIN_DIV12) {
+		C_NEED(rmx_main_live(c) && rmx_source_rails(c, step));
+		if (step == 0 || step == 2 || step == 9)
+			C_NEED(rmx_source_meter(c, step == 9 ? 2 : step / 2));
+		C_NEED(rmx_source_live(c) && rmx_cold_mux(c) == c->src.selected);
+	}
 	c->checkpoints |= 1U << step;
 	return true;
 }
@@ -273,15 +437,15 @@ static inline bool rmx_cold_prepare(struct rmx_cold *c)
 	c->rst_before = rmx_cold_rst(c);
 	C_NEED(!c->rst_before && c->first_gates == c->boot_gates && c->first_mux == c->boot_mux &&
 	       !(c->first_gates & ~(C_BRANCH | C_AES)) && !(c->first_mux & ~0x87U) &&
-	       (c->first_mux & 7) < 7 && (c->pll == 3 || c->pll == 4) &&
+	       (c->first_mux & 7) < 7 && c->pll != ~0U && c->pcw != ~0U &&
 	       (c->boot_hci == 1 ? !c->boot_supply :
 		((c->boot_hci == 4 || c->boot_hci == 8) && c->boot_supply == 1 + 2 * c->pll)));
-	C_NEED(c->pcw == C_PLL_CON1 && (c->pll == 3 || (c->first_gates & C_SYS) == C_SYS) &&
-	       ((c->first_mux & 7) == 6 || (c->first_gates & C_SYS) == C_SYS) &&
+	C_NEED(rmx_source_plan(c) &&
 	       rmx_cold_rails(c) && rmx_cold_gates(c) == c->first_gates &&
 	       rmx_cold_mux(c) == c->first_mux && rmx_cold_pll(c) == c->pll);
 	c->phase = 2;
-	C_NEED(rmx_cold_pll_on(c) && rmx_cold_clocks(c) && rmx_cold_check(c, 0));
+	C_NEED((c->src.selected == C_MAIN_DIV12 || rmx_cold_pll_on(c)) &&
+	       rmx_cold_clocks(c) && rmx_cold_check(c, 0));
 	c->phase = 3;
 	return true;
 }
@@ -333,6 +497,7 @@ static inline bool rmx_cold_cycle(struct rmx_cold *c)
 	    rmx_cold_gates(c) != c->gates_off)
 		goto recover;
 	c->phase = 7;
+	c->src.selected = c->src.target;
 	if (!rmx_cold_clocks(c) || rmx_cold_rst(c) != C_RESET)
 		goto recover;
 	c->restored = 1;
@@ -341,8 +506,11 @@ static inline bool rmx_cold_cycle(struct rmx_cold *c)
 recover:
 	c->rollback = 1;
 	/* Only switch back when all three consumers are gated. */
-	if (rmx_cold_pll(c) == 3 && rmx_cold_gates(c) == (C_BRANCH | (c->boot_gates & C_AES)))
-		rmx_cold_parent(c, true);
+	if (rmx_cold_gates(c) == (C_BRANCH | (c->boot_gates & C_AES))) {
+		c->src.selected = c->src.initial;
+		if (rmx_source_live(c))
+			rmx_cold_parent(c, true);
+	}
 	rmx_clock_write(c, RMX_TOP, 0xd8, C_PDN);
 	rmx_clock_write(c, RMX_INFRA, 0xc4, C_CG3);
 	rmx_clock_write(c, RMX_INFRA, 0xa8, C_CG2);

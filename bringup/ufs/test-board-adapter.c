@@ -59,6 +59,8 @@ static struct {
 } rr = { .pdev = &fake, .infra = banks[0], .top = banks[1], .pll = banks[2] };
 static unsigned char port[4096];
 static u32 fsm, target, staged, read_count, cleared, mapped, observed, emitted, write_mask;
+static u32 meter_fault, meter_starts, meter_busy, meter_writes;
+static bool use_main;
 static u32 readl(void *);
 static void writel(u32, void *);
 static void *devm_ioremap(struct device *dev, u32 offset, u32 size)
@@ -70,6 +72,7 @@ static void *devm_ioremap(struct device *dev, u32 offset, u32 size)
 	return mp;
 }
 
+static struct rmx_cold rmx_board;
 #include "real-power.h"
 static u32 first_visible_fault;
 
@@ -158,6 +161,11 @@ static u32 readl(void *p)
 			return 0xffff;
 		return pm[target];
 	}
+	if (p == &T(0x220) && (T(0x220) & 16)) {
+		if (meter_fault == 1 || meter_busy++ == 0)
+			return T(0x220);
+		T(0x220) = 0x1000;
+	}
 	for (u32 i = 0; i < 3; i++)
 		if (q - (uintptr_t)banks[i] < sizeof(banks[i]))
 			return peek(i, q - (uintptr_t)banks[i]);
@@ -171,6 +179,30 @@ static void writel(u32 val, void *p)
 {
 	uintptr_t q = (uintptr_t)p;
 	c.phase = rmx_board.phase;
+	if (p == &T(0x17c) || p == &T(0x140) || p == &T(0x220)) {
+		assert(use_main && rmx_power() && !I(0x138) && !I(0x148));
+		meter_writes++;
+		if (p == &T(0x17c))
+			assert(val == 0x34008002 || val == 0x3400b301);
+		if (p == &T(0x140))
+			assert(val == 0x1023456 || val == 0x3023456);
+		if (p == &T(0x220)) {
+			assert(val == 0 || val == 0x1000 || val == 0x1010);
+			if (val == 0x1010) {
+				assert(T(0x220) == 0x1000 && T(0x17c) == 0x3400b301 &&
+				       T(0x140) == 0x3023456);
+				meter_starts++;
+				meter_busy = 0;
+				if (meter_fault == 2 || (meter_fault == 3 && meter_starts == 1))
+					val = 0x1000;
+				T(0x224) = meter_fault == 4		 ? 1640
+					   : rmx_board.src.selected == 4 ? 1792
+									 : 1890;
+			}
+		}
+		*(u32 *)p = val;
+		return;
+	}
 	for (u32 i = 0; i < 3; i++)
 		if (q - (uintptr_t)banks[i] < sizeof(banks[i])) {
 			poke(i, q - (uintptr_t)banks[i], val);
@@ -221,6 +253,9 @@ static const struct rmx_mtk_ops physical = {
 static void record(u32 step)
 {
 	char buf[4096] = { 0 };
+	assert(rmx_source_show(NULL, NULL, buf) > 0 && !strncmp(buf, "RMXSRC1 ", 8));
+	if (use_main)
+		printf("%u %s", step, buf);
 	ssize_t n = rmx_cold_show(NULL, NULL, buf);
 	assert(n > 0 && n < 2000 && n == (ssize_t)strlen(buf));
 	printf("%u %s", step, buf);
@@ -259,6 +294,23 @@ static void prepare(u32 missing, u32 gates, u32 mux, bool off)
 	assert(!rmx_ro_admit() && registered);
 	assert(rmx_cold_bind(0, 0, 0, 0, 0, 0, 0, 0, 0) == -EBUSY);
 	assert(!mp_count && !pm_en && !nwrite && !writes);
+	if (use_main) {
+		meter_fault = meter_starts = meter_busy = meter_writes = 0;
+		T(0x17c) = 0x34008002;
+		T(0x140) = 0x1023456;
+		P(0x340) = 0x101;
+		P(0x344) = 0x150000;
+		P(0x34c) = 1;
+		T(0x70) = 3U << 24;
+		T(0x80) = (4U << 16) | (2U << 8);
+		pm[0x98c] = 0x1850;
+		for (u32 i = 0; i < 4; i++) {
+			pm[rmx_ldo_ctl[i] + 6] = 0x8000 | (i == 3 ? 0x80 : 0);
+			pm[rmx_ldo_ctl[i] + 12] = i;
+		}
+		if (off)
+			P(0x354) = 0;
+	}
 }
 
 static void exercise(u32 missing, u32 gates, u32 mux, bool off)
@@ -269,7 +321,7 @@ static void exercise(u32 missing, u32 gates, u32 mux, bool off)
 	record(1);
 	assert(rmx_board_survey(s));
 	assert(write_mask == missing && rmx_board.pm_write == missing &&
-	       rmx_board.pll_start == off && !mp_count && !dispatch_count);
+	       rmx_board.pll_start == (off && !use_main) && !mp_count && !dispatch_count);
 	record(2);
 	assert(rmx_mtk_reset(s) && rmx_mtk_startup(s) && rmx_mtk_lists(s));
 	assert(handshake(&m, false));
@@ -288,11 +340,68 @@ static void exercise(u32 missing, u32 gates, u32 mux, bool off)
 	assert(rmx_board.complete && rmx_board.checkpoints == 0x27f && rmx_board.samples == 11);
 	assert(rmx_board.pm_write == missing && mp_count == 22 && s->cycles == 4 && s->gear == 3);
 	assert(read_count == cleared && fsm == 0x8000 && !staged && write_mask == missing);
+	if (use_main) {
+		struct rmx_source *s = &rmx_board.src;
+		assert(s->target == 4 && s->selected == 4 && s->users == 7 && s->khz == 182000);
+		assert(s->votes == 8 && s->pg == 15 && !s->oc && s->checked == 0x27f);
+		assert(s->meter == 7 && s->restored == 7 && meter_starts == 3);
+		assert(s->measured[2] == 182000 && s->measured[1] == 182000);
+		assert(P(0x354) == (off ? 0U : C_PLL_CON1) &&
+		       rmx_cold_pll(&rmx_board) == (off ? 4U : 3U));
+		assert(!T(0x220) && T(0x140) == 0x1023456 && T(0x17c) == 0x34008002);
+	}
 }
 
-int main(void)
+static void main_faults(void)
+{
+	for (u32 i = 1; i <= 4; i++) {
+		prepare(0, 0, 6, false);
+		meter_fault = i;
+		assert(rmx_board_survey(&link_state) == (i == 3));
+		assert(!T(0x220) && T(0x140) == 0x1023456 && T(0x17c) == 0x34008002);
+		assert(!writes && !mp_count && !dispatch_count && !nwrite &&
+		       meter_starts == (i == 2 || i == 3 ? 2U : 1U));
+	}
+	prepare(0, 0, 6, false);
+	T(0x220) = 0x1000;
+	assert(!rmx_board_survey(&link_state) && !meter_writes && T(0x220) == 0x1000);
+	prepare(0, 0, 6, false);
+	P(0x344) = 0x1b0000;
+	assert(!rmx_board_survey(&link_state) && !meter_writes && !nwrite);
+	for (u32 i = 0; i < 4; i++) {
+		prepare(0, 0, 6, false);
+		assert(rmx_board_survey(&link_state));
+		if (!i)
+			P(0x344)++;
+		else if (i == 1)
+			pm[0x98c] ^= 16;
+		else if (i == 2)
+			pm[0x1cc4] ^= 1;
+		else
+			pm[0x1fa0] ^= 256;
+		assert(!rmx_mtk_reset(&link_state) && !nwrite && !mp_count && !dispatch_count &&
+		       high == low);
+	}
+	prepare(0, 0, 6, false);
+	assert(rmx_board_survey(&link_state));
+	meter_fault = 4;
+	assert(!rmx_mtk_reset(&link_state) && low && high && !mp_count && !dispatch_count &&
+	       rmx_board.src.restored == 3 && rmx_board.src.meter == 1);
+	prepare(0, 0, 6, false);
+	assert(rmx_board_survey(&link_state) && rmx_mtk_reset(&link_state));
+	P(0x350) = P(0x354) = P(0x35c) = 0;
+	assert(rmx_power());
+	P(0x344)++;
+	assert(!rmx_power());
+}
+
+int main(int argc, char **argv)
 {
 	const u32 gates[] = { 0x800, 0x1000, 0x2000, 0x10000000, 0x20000000, 0x40000000, 32 };
+	if (argc == 2) {
+		assert(!strcmp(argv[1], "--mainpll"));
+		use_main = true;
+	}
 	for (u32 i = 0; i < 128; i++) {
 		u32 mask = 0;
 		for (u32 j = 0; j < 7; j++)
@@ -304,6 +413,13 @@ int main(void)
 		for (u32 j = 0; j < 14; j++)
 			exercise(i, 0x50003820U, (j % 7) + (j / 7) * 128, true);
 	assert(emitted == 240 * 7);
+	if (use_main) {
+		main_faults();
+		return 0;
+	}
+	prepare(7, C_BRANCH, 128, true);
+	T(0x80) = 1U << 8;
+	assert(!rmx_board_survey(&link_state) && !pm_en && !nwrite && !dispatch_count);
 	for (u32 i = 0; i < 4; i++) {
 		prepare(0, 0x50003820, 6, false);
 		u32 bad[] = { RMX_CE, RMX_IE, RMX_IS, RMX_TDB };

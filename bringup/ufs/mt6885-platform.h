@@ -13,7 +13,6 @@
 #error Conflicting MT6885 peripheral ownership
 #endif
 
-static struct rmx_cold rmx_board;
 static void __iomem *rmx_pmif, *rmx_mphy;
 static u32 rmx_early_ce, rmx_early_cs, rmx_early_ref, rmx_early_lists;
 
@@ -205,11 +204,34 @@ static ssize_t rmx_cold_show(struct kobject *k, struct kobj_attribute *a, char *
 }
 static struct kobj_attribute rmx_cold_attr = __ATTR_RO(rmx_cold);
 
+static ssize_t rmx_source_show(struct kobject *k, struct kobj_attribute *a, char *buf)
+{
+	struct rmx_source *s = &rmx_board.src;
+	int n = sysfs_emit(buf, "RMXSRC1");
+
+#define SRC_VAL(key, val) n += sysfs_emit_at(buf, n, " " #key "=%u", (u32)READ_ONCE(s->val))
+#define SRC(key) SRC_VAL(key, key)
+	SRC(main_con); SRC(main_pcw); SRC(main_pwr); SRC(khz); SRC(users);
+	SRC(target); SRC(initial); SRC(selected); SRC(pg); SRC(oc);
+	SRC_VAL(op0, op[0]); SRC_VAL(op1, op[1]); SRC_VAL(op2, op[2]); SRC_VAL(op3, op[3]);
+	SRC_VAL(cfg0, cfg[0]); SRC_VAL(cfg1, cfg[1]); SRC_VAL(cfg2, cfg[2]); SRC_VAL(cfg3, cfg[3]);
+	SRC(votes); SRC(checked);
+	SRC_VAL(raw0, raw[0]); SRC_VAL(raw1, raw[1]); SRC_VAL(raw2, raw[2]);
+	SRC_VAL(freq0, measured[0]); SRC_VAL(freq1, measured[1]); SRC_VAL(freq2, measured[2]);
+	SRC(meter); SRC(restored);
+#undef SRC
+#undef SRC_VAL
+	return n + sysfs_emit_at(buf, n, "\n");
+}
+static struct kobj_attribute rmx_source_attr = __ATTR_RO(rmx_source);
+
 int __init rmx_cold_bind(u32 gates, u32 mux, u32 rails, u32 state, u32 supply,
 			 u32 ce, u32 cs, u32 ref, u32 running);
 int __init rmx_cold_bind(u32 gates, u32 mux, u32 rails, u32 state, u32 supply,
 			 u32 ce, u32 cs, u32 ref, u32 running)
 {
+	int rc;
+
 	if (rmx_board.hw)
 		return -EBUSY;
 	rmx_board.hw = &rmx_physical_power;
@@ -222,5 +244,6 @@ int __init rmx_cold_bind(u32 gates, u32 mux, u32 rails, u32 state, u32 supply,
 	rmx_early_cs = cs;
 	rmx_early_ref = ref;
 	rmx_early_lists = running;
-	return sysfs_create_file(kernel_kobj, &rmx_cold_attr.attr);
+	rc = sysfs_create_file(kernel_kobj, &rmx_source_attr.attr);
+	return rc ? rc : sysfs_create_file(kernel_kobj, &rmx_cold_attr.attr);
 }
