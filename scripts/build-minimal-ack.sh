@@ -295,6 +295,7 @@ if [[ -n "$layout" ]]; then
       rm "$source_dir/arch/arm64/kernel/ro-board.h"
       if [[ "$cold" == 1 ]]; then
         rm "$source_dir/arch/arm64/kernel/boot-origin.h"
+        rm "$source_dir/arch/arm64/kernel/boot-port.h"
       fi
     fi
     if [[ "$sdb" == 1 ]]; then

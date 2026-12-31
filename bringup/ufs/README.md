@@ -1,6 +1,33 @@
-# RMX2121CN 的 UFS 离线验证
+# RMX2121CN 的 UFS 初始化与只读验证
 
-## 2026-12-27 结果
+## MT6885 供电、时钟和 M-PHY 诊断内核
+
+[ufs-ro.yml](../../.github/workflows/ufs-ro.yml) 的 `cold=true` 选项包含主机重建和运行时电源管理路径。它生成单独的 `6.18.33-rmx2121-ufs-cold` 内核。生成 boot 还需要本地校验的原机启动封装、带认证的 RAM 用户空间及一次性只读计划。工作流不接收这些文件。旧版 QEMU 和交接观测数据保留在下方。
+
+| 实现 | 验证点 |
+| --- | --- |
+| [板级准入](ro-board.h) 与[开机原因](boot-origin.h) | 解析已通过布局验证的 FDT，保留有限的原因枚举。原因只用于记录。交给 Linux 的命令行仍由固定配置生成。 |
+| [USB 冷启动](boot-port.h) 与[驱动接入](../mt6885/mtu3-cold.patch) | 仅对已观测的 IPPC 复位与 PHY 状态，在确认时钟、供电及连续两次 CHRDET 后允许设备模式探测。MTU3 启动后复查时钟、复位和端点，再开放 UFS。保留已有的设备模式交接路径。 |
+| [电源及时钟](mt6885-power.h) 与[实际寄存器访问](mt6885-platform.h) | PMIF SWINF2 读取四路 LDO、外部 PMIC 和硬件选择位。缺失的 VA12、VUFS、VEMC 只有在主机静止且已核对板型、门控及电压选择码后才允许使能。不调压，不关闭供电，不改共享 PLL 频率。 |
+| [主机复位](mtk-link.h) 与[双通道配置](mt6885-phy.h) | 停止旧列表、关闭 HCE、保持器件复位。断开 UFS 分支时钟，切换父源，检查 HCI、UniPro 和 M-PHY 复位状态。恢复时钟后利用复位后读到的校准输入计算 TX，配置 RX 和 EQ，逐项回读再建链。 |
+| [受限初始化](mtk-mgmt.h) 与[读请求过滤](ro-policy.h) | 控制器管理命令、LUN、操作码、方向和读取范围均有限制。挂载和整卷读取后清理 device-mapper 映射并停止队列。 |
+
+**观测含义**　`/sys/kernel/rmx_origin` 中 1 代表 PowerKey，2 代表 reboot，3 代表 rtc，4 代表 usb，5 代表 charger，0 代表无法唯一识别。`/sys/kernel/rmx_cold` 中 `initial`、`after_reset`、`final` 分别表示复位之前、复位之后和重新配置后的 22 位匹配图。`changed` 表示写前后的差异，`verified` 表示写后回读匹配。`pm_write=0` 表示没有使能过 LDO，`pll_start=0` 表示没有启动过已关闭的 MSDCPLL。启动原因、控制器复位和供电轨是否曾经断电需要分别判断。
+
+诊断版依赖已可用的 PMIF、外部供电和共享 VA09，以及 MTK 的器件复位和参考时钟通知服务。仅支持指定的板级配置与 USB 诊断路径。成功读到 EROFS 不能证明 Android 用户空间兼容，也不能证明 LK 从未使用 UFS。
+
+以下测试在普通开发机上使用模拟寄存器，覆盖错误读回、写入被丢弃、参考时钟恢复和链路建立失败。PCI QEMU 另行覆盖通用队列和文件系统流程。
+
+```sh
+out=$(mktemp -d) || exit 1
+for unit in handoff host ro mtk mphy cold
+do
+    cc -std=c11 -Wall -Wextra -Werror -O2 "bringup/ufs/test-$unit.c" -o "$out/test-$unit" || exit 1
+    "$out/test-$unit" || exit 1
+done
+```
+
+## 2026-12-27 的离线验证记录
 
 采用同一份 [实验内核](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52104827598) 的六轮复测合计 143 次冷启动，均通过认证 Shell。控制器追踪累计 13,052 条介质读取命令，没有介质写入。每一轮都在同一连接空闲 60 秒后复查。47 次启动检查了分段线性映射和两个只读挂载。[第一次整文件传输](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52107914094) 和 [独立复测](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52108213971) 各通过同一条认证连接传回 10,846,208 字节，接收端与生成端的两个文件摘要分别相同。
 
@@ -89,6 +116,6 @@ python -B bringup/ufs/lp_layout.py RAW_SUPER_IMAGE --fstab SAVED_FSTAB
 
 `lp_layout.py` 只接受单设备、4 KiB、普通原始文件、只读线性映射。它核对所有槽的双份元数据、表边界、区间重叠和分组容量。在每个分区的首个 4 KiB 块中读取偏移 1024 至 4095 的内容，核对识别出的 [EROFS](https://android.googlesource.com/kernel/common/+/846dd6f9b6c61b6aa95e141455ce8f0ea44b29ef/fs/erofs/super.c) 和 [ext4](https://android.googlesource.com/kernel/common/+/846dd6f9b6c61b6aa95e141455ce8f0ea44b29ef/fs/ext4/super.c) 声明的大小与可用超级块校验。无法识别的签名单独计数。可选的 fstab 检查按源名称和文件系统类型匹配第一阶段逻辑挂载，跳过之后的 bind 挂载。输出不含文件内容。不会选择当前槽位、挂载原始镜像、检查 AVB 信任链或判断 Android 已能启动。
 
-## 后续真机条件
+## 真机和 Android 验证范围
 
-下一次真机任务应先取得固件交接快照，并独立核对外部供电、时钟父源、复位和 DMA 地址范围。完成平台适配后才适合验证控制器标识、链路和只读分区识别。完整 Android 启动还需要第一阶段 init、可信启动、相关存储驱动及用户空间兼容性验证。
+真机流程先取得交接快照，复核电源、时钟、复位和 DMA 地址范围，再逐阶段验证控制器、链路、只读分区、文件系统和停队结果。完整 Android 启动还需要第一阶段 init、可信启动、相关存储驱动及用户空间兼容性验证。

@@ -107,6 +107,7 @@ def main():
                 handoff[SETUP.with_name("ro-board.h")] = HERE.parent / "ufs" / "ro-board.h"
                 if cold:
                     handoff[SETUP.with_name("boot-origin.h")] = HERE.parent / "ufs" / "boot-origin.h"
+                    handoff[SETUP.with_name("boot-port.h")] = HERE.parent / "ufs" / "boot-port.h"
             if sdb:
                 handoff.update({SETUP.with_name(name): HERE.parent / "ufs" / name
                                 for name in ("sdb-command.h", "sdb-engine.h", "sdb-driver.h")})
@@ -198,6 +199,8 @@ def main():
             patch = str(HERE / "ufs-observe.patch")
             git("-c", "core.autocrlf=false", "apply", "--check", "--whitespace=error", patch)
             git("-c", "core.autocrlf=false", "apply", "--whitespace=error", patch)
+            if cold:
+                git("-c", "core.autocrlf=false", "apply", "--whitespace=error", str(HERE / "mtu3-cold.patch"))
         subprocess.run([sys.executable, str(HERE / "fdt-measured-layout.py"),
                         "--mode", args.mode, "--model", str(args.model),
                         "--output", str(source / INPUTS[2]),
@@ -209,6 +212,9 @@ def main():
             INPUTS[1]: "62058101490fcbfb2532e8d35fae7275663703400b9f6596e85a01806b484733",
             usb_readout: "dd5e54e25b5e2ba6171abc4ff7343f62d195b68c9148f3c04cd247715c030865",
         }
+        if cold:
+            expected[usb_readout] = "5bf7f19be0b716e56dad857a3aa1f6ccfdc8eb52dc4a8517fc466e89dc219ece"
+            expected[drivers[1]] = "d768649d9014fb7c05d9376541a77d56fe1248387777e26fb9d4a9f6a9f0103c"
         if any(actual[path.as_posix()] != digest for path, digest in expected.items()):
             raise ValueError("unexpected observation hook integration")
     report = {"mode": args.mode, "source_commit": SOURCE, "files": actual,

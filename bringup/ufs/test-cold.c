@@ -7,6 +7,7 @@
 #include "mt6885-phy.h"
 #include "mt6885-power.h"
 #include "boot-origin.h"
+#include "boot-port.h"
 
 static struct rmx_cold c;
 static u32 banks[3][1024], pm[0x2100], mp[0xc000 / 4];
@@ -179,12 +180,51 @@ static void check_origin(void)
 #undef ORIGIN
 }
 
+static void check_port(void)
+{
+	u32 v[] = {
+		0, 0x20180724, 0x10010000, 0x101, 0x10411021, 1, 0, 0, 0, 0, 0x4f,
+		0x00a44400, 0x40801000, 0x00900442, 0x02000000, 0, 0x60000007,
+	};
+	u32 i, seen = 0;
+
+	assert(rmx_port_parked(v, 17));
+	assert(!rmx_port_parked(v, 16) && !rmx_port_parked(NULL, 17));
+	for (i = 0; i < 17 * 32; i++) {
+		v[i / 32] ^= 1U << (i % 32);
+		assert(!rmx_port_parked(v, 17));
+		v[i / 32] ^= 1U << (i % 32);
+	}
+	for (i = 0; i < RMX_PORT_TRIES; i++)
+		assert(!rmx_port_cable(i & 1, &seen));
+	assert(rmx_port_cable(0xffff, &seen) == -1);
+	seen = 0;
+	assert(!rmx_port_cable(0x81, &seen));
+	assert(rmx_port_cable(0x81, &seen) == 1);
+	assert(rmx_port_cable(1, &seen) == -1);
+	assert(rmx_port_awake(0x10411020, 0, 0, 0x48, 0x501, 1));
+	assert(!rmx_port_awake(1, 0, 0, 0, 0x501, 1));
+	assert(!rmx_port_awake(0, 1, 0, 0, 0x501, 1));
+	assert(!rmx_port_awake(0, 0, 1, 0, 0x501, 1));
+	for (i = 1; i <= 7; i++)
+		assert(!rmx_port_awake(0, 0, 0, i, 0x501, 1));
+	for (i = 0; i <= 0x501; i++)
+		assert(rmx_port_awake(0, 0, 0, 0, i, 1) == (i == 0x501));
+	assert(!rmx_port_awake(0, 0, 0, 0, 0x40000501, 1));
+	assert(!rmx_port_awake(0, 0, 0, 0, 0x501, 0));
+	assert(!rmx_port_awake(0, 0, 0, 0, 0x501, ~0U));
+	assert(!rmx_port_endpoints(0, 0) && !rmx_port_endpoints(0x808, 0x40));
+	assert(rmx_port_endpoints(0x808, 0));
+	puts("USB cold: reset signature, CHRDET, IPPC and endpoint guards passed");
+}
+
 int main(void)
 {
 	u32 i, j, calls, cases = 0;
 	const u32 gates[] = {0x800, 0x1000, 0x2000, 0x10000000, 0x20000000, 0x40000000, 32};
 
 	check_origin();
+	check_port();
 	init(0, 0, 6, false);
 	assert(attempt() && !pm_en && c.clock_writes == 11 && !c.pll_start);
 	assert(!rmx_cold_cycle(&c));

@@ -1,0 +1,53 @@
+--- a/arch/arm64/kernel/rmx2121-usb-power-readout.h
++++ b/arch/arm64/kernel/rmx2121-usb-power-readout.h
+@@ -35,6 +35,9 @@
+  * Only sample configuration, capability and status registers. Leave the
+  * interrupt, FIFO, reset, DMA and cable role controls alone.
+  */
++static void __init rmx_port_observe(const struct rmx_snapshot *s);
++static void __init rmx_port_admit(void __iomem *base, u16 chip);
++
+ static void __init rmx_usb_port_readout(void)
+ {
+ 	void __iomem *ippc, *phy, *mac;
+@@ -96,6 +99,7 @@
+ 	if (((reset | dev | dev_rst) & BIT(0)) || (u2 & GENMASK(2, 0)) ||
+ 	    (sts1 & BIT(30)) || (sts1 & clocks) != clocks || !(sts2 & BIT(0))) {
+ 		pr_info("rmx-usb-port: MAC skipped due to port, power or reset state\n");
++		rmx_port_observe(&s);
+ 		rmx_log_snapshot(&s);
+ 		return;
+ 	}
+@@ -231,7 +235,7 @@
+ 	else
+ 		pr_info("rmx-usb-port: skipped, check board, clocks, chip and rail monitors\n");
+ #ifdef RMX_UFS_OBSERVE
+-	/* Do not change USB admission or hold PMIF beyond this initcall. */
++	rmx_port_admit(base, chip);
+ 	rmx_ufs_snapshot(base, chip);
+ #endif
+ }
+--- a/drivers/usb/mtu3/mtu3_core.c
++++ b/drivers/usb/mtu3/mtu3_core.c
+@@ -950,9 +950,21 @@
+ 	mtu3_device_reset(mtu);
+ 
+ 	ret = mtu3_device_enable(mtu);
++	rmx_record("port-enable", ret);
+ 	if (ret) {
+ 		dev_err(mtu->dev, "device enable failed %d\n", ret);
+ 		return ret;
++	}
++
++	{
++		extern int rmx_port_check(void __iomem *ippc, void __iomem *mac);
++
++		ret = rmx_port_check(mtu->ippc_base, mtu->mac_base);
++		rmx_record("port-verify", ret);
++		if (ret) {
++			mtu3_device_disable(mtu);
++			return ret;
++		}
+ 	}
+ 
+ 	ret = mtu3_mem_alloc(mtu);
