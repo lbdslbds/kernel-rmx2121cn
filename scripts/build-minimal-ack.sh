@@ -293,6 +293,9 @@ if [[ -n "$layout" ]]; then
     fi
     if [[ "$ro" == 1 ]]; then
       rm "$source_dir/arch/arm64/kernel/ro-board.h"
+      if [[ "$cold" == 1 ]]; then
+        rm "$source_dir/arch/arm64/kernel/boot-origin.h"
+      fi
     fi
     if [[ "$sdb" == 1 ]]; then
       git -C "$source_dir" show HEAD:lib/crypto/Kconfig > "$source_dir/lib/crypto/Kconfig"
