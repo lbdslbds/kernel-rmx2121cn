@@ -166,7 +166,9 @@ def main():
                       inherited_link=False, mtk_reset=True, hibern8=True, refclock=True)
     if args.cold:
         record.update(host_clock_cycle=True, unipro_reset=True, mphy_reset=True, mphy_lanes=2,
-                      regulator_enable_only=True, voltage_changes=False, shared_pll_retune=False)
+                      regulator_enable_only=False, voltage_changes=True, live_voltage_changes=False,
+                      off_selectors=["VA12", "VUFS", "VEMC"], regulator_disable=False,
+                      shared_pll_retune=False, mainpll_div12=True, ckgen_meter=51)
     for name, data in outputs.items():
         dest = args.source / name
         expected = data if args.restore else base.get(name)

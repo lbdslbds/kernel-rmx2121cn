@@ -60,7 +60,10 @@ static struct {
 static unsigned char port[4096];
 static u32 fsm, target, staged, read_count, cleared, mapped, observed, emitted, write_mask;
 static u32 meter_fault, meter_starts, meter_busy, meter_writes;
+static u32 active_parent;
 static bool use_main;
+static bool program_missing;
+static u32 pm_commands, lost_write, pm_log[16], program_mask, pg_fail;
 static u32 readl(void *);
 static void writel(u32, void *);
 static void *devm_ioremap(struct device *dev, u32 offset, u32 size)
@@ -180,7 +183,12 @@ static void writel(u32 val, void *p)
 	uintptr_t q = (uintptr_t)p;
 	c.phase = rmx_board.phase;
 	if (p == &T(0x17c) || p == &T(0x140) || p == &T(0x220)) {
-		assert(use_main && rmx_power() && !I(0x138) && !I(0x148));
+		assert(use_main && !(T(0xd0) & C_PDN));
+		if (rmx_board.phase == 7)
+			assert(I(0x138) == 0x8000 && I(0x148) == 0x280 &&
+			       (I(0xac) & C_CG2) == C_CG2 && (I(0xc8) & C_CG3));
+		else
+			assert(rmx_power() && !I(0x138) && !I(0x148));
 		meter_writes++;
 		if (p == &T(0x17c))
 			assert(val == 0x34008002 || val == 0x3400b301);
@@ -195,9 +203,11 @@ static void writel(u32 val, void *p)
 				meter_busy = 0;
 				if (meter_fault == 2 || (meter_fault == 3 && meter_starts == 1))
 					val = 0x1000;
-				T(0x224) = meter_fault == 4		 ? 1640
-					   : rmx_board.src.selected == 4 ? 1792
-									 : 1890;
+				T(0x224) = meter_fault == 4	? 1640
+					   : active_parent == 4 ? 1792
+					   : active_parent == 6 ? 1890
+					   : active_parent == 0 ? 256
+								: 0;
 			}
 		}
 		*(u32 *)p = val;
@@ -205,6 +215,11 @@ static void writel(u32 val, void *p)
 	}
 	for (u32 i = 0; i < 3; i++)
 		if (q - (uintptr_t)banks[i] < sizeof(banks[i])) {
+			/* The frequency counter observes a different latch from CLK_CFG.
+			 * Ignore the update if PDN is asserted, or simulate one lost strobe. */
+			if (p == &T(8) && val == C_UPD && !(T(0xd0) & C_PDN) &&
+			    !(meter_fault == 5 && rmx_board.phase == 7 && !rmx_board.rollback))
+				active_parent = (T(0xd0) >> 16) & 7;
 			poke(i, q - (uintptr_t)banks[i], val);
 			return;
 		}
@@ -221,18 +236,42 @@ static void writel(u32 val, void *p)
 	}
 	assert(fsm == 0x8000);
 	if (p == port + 0xc84) {
-		assert(!staged && val == 1);
-		staged = val;
+		assert(!staged && val < 65536);
+		staged = val + 1;
 		return;
 	}
 	assert(p == port + 0xc80);
 	target = val & 0xffff;
 	assert(!(target & 1) && target <= 0x204e);
 	if (val & BIT(29)) {
-		assert(val == (target | BIT(29)) && staged && !R(RMX_CE));
-		assert(enable(target, staged - 1));
-		write_mask |= (target == 0x1c64 ? 4U : target == 0x1d9a ? 2U : 1U);
+		u32 value = staged - 1;
+		assert(val == (target | BIT(29)) && staged && !R(RMX_CE) && rmx_board.phase == 1 &&
+		       (rmx_board.boot_gates & C_BRANCH) == C_BRANCH);
+		assert(pm_commands < ARRAY_SIZE(pm_log));
+		pm_log[pm_commands++] = target;
 		staged = 0;
+		if (pm_commands == lost_write)
+			return;
+		if (target == 0x3a8) {
+			assert(program_missing && (value == 0x9ca6 || value == 0));
+			assert(!pm[0x1cc2] && !pm[0x1cbe]);
+			pm[target] = value;
+		} else if (target == 0x1b4e || target == 0x2024 || target == 0x1fc0) {
+			u32 i = target == 0x1b4e ? 0 : target == 0x2024 ? 1 : 2;
+			u32 shift = i ? 8 : 0, code = i == 0 ? 8 : i == 1 ? 12 : 6;
+			assert(program_missing && !pm[rmx_ldo_ctl[i]] && !pm[rmx_ldo_ctl[i] + 4]);
+			assert(pm[rmx_ldo_ctl[i] + 6] == 0x8000 && !(program_mask & BIT(i)));
+			assert(value == ((pm[target] & ~(15U << shift)) | (code << shift)));
+			if (i || pm[0x3a8] == 0x9ca6) {
+				pm[target] = value;
+				program_mask |= BIT(i);
+			}
+		} else {
+			assert(!pm[0x3a8] && value == 1 && enable(target, value - 1));
+			write_mask |= (target == 0x1c64 ? 4U : target == 0x1d9a ? 2U : 1U);
+			if (pg_fail)
+				pm[0x98c] &= ~pg_fail;
+		}
 	} else {
 		assert(val == target && !staged);
 		read_count++;
@@ -253,6 +292,9 @@ static const struct rmx_mtk_ops physical = {
 static void record(u32 step)
 {
 	char buf[4096] = { 0 };
+	assert(rmx_bias_show(NULL, NULL, buf) > 0 && !strncmp(buf, "RMXBIAS1 ", 9));
+	if (program_missing)
+		printf("%u %s", step, buf);
 	assert(rmx_source_show(NULL, NULL, buf) > 0 && !strncmp(buf, "RMXSRC1 ", 8));
 	if (use_main)
 		printf("%u %s", step, buf);
@@ -270,6 +312,7 @@ static void prepare(u32 missing, u32 gates, u32 mux, bool off)
 	rmx_pmif = NULL;
 	rmx_mphy = NULL;
 	staged = read_count = cleared = mapped = observed = write_mask = 0;
+	lost_write = pm_commands = program_mask = pg_fail = 0;
 	fsm = 0x8000;
 	io.cap = R(RMX_CAP) = 0x3587071f;
 	io.power = rmx_power;
@@ -296,6 +339,7 @@ static void prepare(u32 missing, u32 gates, u32 mux, bool off)
 	assert(!mp_count && !pm_en && !nwrite && !writes);
 	if (use_main) {
 		meter_fault = meter_starts = meter_busy = meter_writes = 0;
+		active_parent = mux & 128 ? 0 : (mux & 7);
 		T(0x17c) = 0x34008002;
 		T(0x140) = 0x1023456;
 		P(0x340) = 0x101;
@@ -303,13 +347,20 @@ static void prepare(u32 missing, u32 gates, u32 mux, bool off)
 		P(0x34c) = 1;
 		T(0x70) = 3U << 24;
 		T(0x80) = (4U << 16) | (2U << 8);
-		pm[0x98c] = 0x1850;
 		for (u32 i = 0; i < 4; i++) {
 			pm[rmx_ldo_ctl[i] + 6] = 0x8000 | (i == 3 ? 0x80 : 0);
 			pm[rmx_ldo_ctl[i] + 12] = i;
 		}
 		if (off)
 			P(0x354) = 0;
+	}
+	if (program_missing) {
+		if (missing & 1)
+			pm[0x1b4e] = 0x5000;
+		if (missing & 2)
+			pm[0x2024] = 0x4021;
+		if (missing & 4)
+			pm[0x1fc0] = 0x1020;
 	}
 }
 
@@ -340,11 +391,15 @@ static void exercise(u32 missing, u32 gates, u32 mux, bool off)
 	assert(rmx_board.complete && rmx_board.checkpoints == 0x27f && rmx_board.samples == 11);
 	assert(rmx_board.pm_write == missing && mp_count == 22 && s->cycles == 4 && s->gear == 3);
 	assert(read_count == cleared && fsm == 0x8000 && !staged && write_mask == missing);
+	assert(program_mask == (program_missing ? missing : 0) && !pm[0x3a8] && pm[0x1b4c] == 10);
+	assert(rmx_board.bias.confirmed == program_mask && rmx_board.bias.settled == missing);
+	assert(rmx_board.bias.pg_before == (15U ^ missing) && rmx_board.bias.pg_after == 15);
 	if (use_main) {
 		struct rmx_source *s = &rmx_board.src;
 		assert(s->target == 4 && s->selected == 4 && s->users == 7 && s->khz == 182000);
 		assert(s->votes == 8 && s->pg == 15 && !s->oc && s->checked == 0x27f);
-		assert(s->meter == 7 && s->restored == 7 && meter_starts == 3);
+		assert(s->meter == 15 && s->restored == 15 && meter_starts == 4);
+		assert(s->raw[3] == 256 && s->measured[3] == 26000 && active_parent == 4);
 		assert(s->measured[2] == 182000 && s->measured[1] == 182000);
 		assert(P(0x354) == (off ? 0U : C_PLL_CON1) &&
 		       rmx_cold_pll(&rmx_board) == (off ? 4U : 3U));
@@ -386,7 +441,13 @@ static void main_faults(void)
 	assert(rmx_board_survey(&link_state));
 	meter_fault = 4;
 	assert(!rmx_mtk_reset(&link_state) && low && high && !mp_count && !dispatch_count &&
-	       rmx_board.src.restored == 3 && rmx_board.src.meter == 1);
+	       rmx_board.src.restored == 9 && rmx_board.src.meter == 1);
+	prepare(0, 0, 6, false);
+	assert(rmx_board_survey(&link_state));
+	meter_fault = 5;
+	assert(!rmx_mtk_reset(&link_state) && low && high && !mp_count && !dispatch_count &&
+	       rmx_board.src.measured[1] == 26000 && rmx_board.src.restored == 11 &&
+	       rmx_board.src.meter == 9 && rmx_board.rollback && active_parent == 6);
 	prepare(0, 0, 6, false);
 	assert(rmx_board_survey(&link_state) && rmx_mtk_reset(&link_state));
 	P(0x350) = P(0x354) = P(0x35c) = 0;
@@ -395,11 +456,65 @@ static void main_faults(void)
 	assert(!rmx_power());
 }
 
+static void bias_faults(void)
+{
+	const u32 order[] = { 0x1fc0, 0x1c64, 0x2024, 0x1d9a, 0x3a8, 0x1b4e, 0x3a8, 0x1cbe };
+	const u32 oc[] = { 0x1fa0, 0x2026, 0x1fb4, 0x2032 };
+
+	prepare(7, C_BRANCH, 128, true);
+	u32 first = read_count;
+	assert(rmx_board_survey(&link_state));
+	u32 calls = read_count - first;
+	assert(pm_commands == ARRAY_SIZE(order) && !memcmp(pm_log, order, sizeof(order)));
+	assert(rmx_board.bias.order == 0x421 && program_mask == 7 && write_mask == 7);
+	for (u32 i = 1; i <= calls; i++) {
+		prepare(7, C_BRANCH, 128, true);
+		fail_pm = read_count + i;
+		assert(!rmx_board_survey(&link_state) && !writes && !mp_count && !dispatch_count &&
+		       !low && !high && read_count == cleared && !staged && !pm[0x3a8]);
+	}
+	for (u32 i = 1; i <= ARRAY_SIZE(order); i++) {
+		prepare(7, C_BRANCH, 128, true);
+		lost_write = i;
+		assert(!rmx_board_survey(&link_state) && !pm[0x3a8] && !(write_mask & 1) &&
+		       !nwrite && !mp_count && !dispatch_count && !low && !high);
+	}
+	for (u32 i = 0; i < 4; i++) {
+		prepare(7, C_BRANCH, 128, true);
+		pm[oc[i]] = 1U << (!i ? 8 : i == 1 ? 7 : 6);
+		assert(!rmx_board_survey(&link_state) && !pm_commands && !nwrite);
+		prepare(0, 0, 6, false);
+		pm[rmx_ldo_sel[i]] ^= 1U << (i ? 8 : 0);
+		assert(!rmx_board_survey(&link_state) && !pm_commands && !nwrite);
+	}
+	for (u32 i = 0; i < 3; i++) {
+		for (u32 bit = 0; bit < 16; bit++) {
+			prepare(7, C_BRANCH, 128, true);
+			pm[rmx_ldo_ctl[i] + 6] ^= BIT(bit);
+			assert(!rmx_board_survey(&link_state) && !pm_commands && !nwrite);
+		}
+		prepare(7, C_BRANCH, 128, true);
+		pg_fail = BIT(i == 0 ? 4 : i == 1 ? 6 : 11);
+		assert(!rmx_board_survey(&link_state) && !nwrite && !pm[0x3a8] &&
+		       write_mask == (7U & (7U << i)));
+	}
+	prepare(1, C_BRANCH, 128, true);
+	pm[0x3a8] = 1;
+	assert(!rmx_board_survey(&link_state) && !pm_commands && !nwrite);
+	prepare(1, C_SYS, 128, true);
+	assert(!rmx_board_survey(&link_state) && !pm_commands && !nwrite);
+	prepare(1, C_BRANCH, 128, true);
+	pm[0x98c] |= 16;
+	assert(!rmx_board_survey(&link_state) && !pm_commands && !nwrite);
+	printf("selector-read-faults %u\n", calls);
+}
+
 int main(int argc, char **argv)
 {
 	const u32 gates[] = { 0x800, 0x1000, 0x2000, 0x10000000, 0x20000000, 0x40000000, 32 };
 	if (argc == 2) {
-		assert(!strcmp(argv[1], "--mainpll"));
+		program_missing = !strcmp(argv[1], "--selectors");
+		assert(program_missing || !strcmp(argv[1], "--mainpll"));
 		use_main = true;
 	}
 	for (u32 i = 0; i < 128; i++) {
@@ -413,6 +528,10 @@ int main(int argc, char **argv)
 		for (u32 j = 0; j < 14; j++)
 			exercise(i, 0x50003820U, (j % 7) + (j / 7) * 128, true);
 	assert(emitted == 240 * 7);
+	if (program_missing) {
+		bias_faults();
+		return 0;
+	}
 	if (use_main) {
 		main_faults();
 		return 0;
@@ -443,7 +562,7 @@ int main(int argc, char **argv)
 		assert(!rmx_board_survey(&link_state) && !writes && !mp_count && !dispatch_count &&
 		       !low && !high && read_count == cleared && !staged);
 	}
-	assert(calls == 79);
+	assert(calls == 137);
 	printf("survey-read-faults %u\n", calls);
 	return 0;
 }

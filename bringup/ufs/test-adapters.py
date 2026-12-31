@@ -91,7 +91,7 @@ def check_main(trace):
                 raise ValueError("early source action")
             continue
         selected = 4 if n >= 3 or cold[b"boot_gates"] & 0x50000800 == 0x50000800 else 6
-        mask = 7 if n == 9 else 3 if n >= 3 else 1
+        mask = 15 if n == 9 else 11 if n >= 3 else 1
         if (src[b"selected"] != selected or cold[b"mux_on"] != selected or src[b"target"] != 4 or
                 src[b"khz"] != 182000 or src[b"meter"] != mask or src[b"restored"] != mask or
                 src[b"checked"] != cold[b"checkpoints"] or cold[b"line"] or cold[b"pll_start"]):
@@ -106,7 +106,7 @@ def check_main(trace):
 def check(board, port):
     lines = board.splitlines(keepends=True)
     prefix, failures = lines.pop().split()
-    if prefix != b"survey-read-faults" or int(failures) != 79:
+    if prefix != b"survey-read-faults" or int(failures) != 137:
         raise ValueError("incomplete PMIF fault injection")
     if len(lines) != 240 * 7 or len(port.splitlines()) != 126:
         raise ValueError("incomplete board or USB run")
@@ -135,6 +135,39 @@ def check(board, port):
                 board_sha256=sha256(b"".join(lines)).hexdigest(), port_sha256=sha256(port).hexdigest())
 
 
+def check_bias(trace):
+    lines = trace.splitlines(keepends=True)
+    if lines.pop().strip() != b"selector-read-faults 191" or len(lines) != 240 * 7 * 3:
+        raise ValueError("selector fault coverage")
+    profiles = [0] * 8
+    for i in range(0, len(lines), 3):
+        step, marker, *fields = lines[i].split()
+        data = {k: int(v) for k, v in (item.split(b"=") for item in fields)}
+        if marker != b"RMXBIAS1" or lines[i+1].split()[0] != step or data[b"oc"]:
+            raise ValueError("bias state")
+        if step == b"1":
+            if any(data.values()):
+                raise ValueError("selector activity before survey")
+            continue
+        mask = data[b"missing"]
+        order = 0
+        for bit in (4, 2, 1):
+            if mask & bit:
+                order = order * 16 + bit
+        if (data[b"park_khz"] != (26000 if int(step) >= 3 else 0) or
+                data[b"park_raw"] != (256 if int(step) >= 3 else 0) or
+                any(data[k] != mask for k in (b"program", b"confirmed", b"enabled", b"settled")) or
+                data[b"order"] != order or data[b"pg_before"] != 15 ^ mask or data[b"pg_after"] != 15 or
+                data[b"unlock"] != mask & 1 or data[b"relock"] != mask & 1 or data[b"owners"] != 7):
+            raise ValueError("selector, enable or PG mismatch")
+        if step == b"9":
+            profiles[mask] += 1
+    if profiles != [142] + [14] * 7:
+        raise ValueError("missing selector profile")
+    check_main(b"".join(line for i, line in enumerate(lines) if i % 3))
+    return dict(selector_pmif_failures=191, selector_profiles=profiles, bias_sha256=sha256(trace).hexdigest())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ack-include", type=Path, required=True)
@@ -152,6 +185,7 @@ def main():
             board = run(folder, "board", cc, flags)
             port = run(folder, "port", cc, flags)
             results.append(dict(**check(board, port),
+                                **check_bias(run(folder, "board", cc, flags, "--selectors")),
                                 **check_main(run(folder, "board", cc, flags, "--mainpll"))))
         if any(r != results[0] for r in results):
             raise ValueError("host adapter traces changed between compilers")

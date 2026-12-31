@@ -8,13 +8,18 @@
 | --- | --- |
 | [板级准入](ro-board.h) 与[开机原因](boot-origin.h) | 解析已通过布局验证的 FDT，保留有限的原因枚举。原因只用于记录。交给 Linux 的命令行仍由固定配置生成。 |
 | [USB 冷启动](boot-port.h) 与[驱动接入](../mt6885/mtu3-cold.patch) | 仅对已观测的 IPPC 复位与 PHY 状态，在确认时钟、供电及连续两次 CHRDET 后允许设备模式探测。MTU3 启动后复查时钟、复位和端点，再开放 UFS。保留已有的设备模式交接路径。 |
-| [电源及时钟](mt6885-power.h) 与[实际寄存器访问](mt6885-platform.h) | PMIF SWINF2 读取四路 LDO、外部 PMIC 和硬件选择位。缺失的 VA12、VUFS、VEMC 只有在主机静止且已核对板型、门控及电压选择码后才允许使能。不调压，不关闭供电，不改共享 PLL 频率。 |
+| [供电](mt6885-platform.h) | 通过 SWINF2 检查 MT6359P 版本、VM_MODE、四路 LDO 的软件请求、实际使能、PG、过流、OP_EN 和 OP_CFG。只为已关闭且受软件独占控制的 VA12、VUFS、VEMC 配置此板固定的选择码，再逐路上电。 |
+| [父时钟和频率计](mt6885-power.h) | 已隔离的主机可以直接选 MAINPLL/12。仍在运行的 HCI 先用原时钟停止。复位时用 CKGEN 51 对比 26 MHz 过渡时钟与分频后的工作频率。共享 PLL 保持原频率。 |
 | [主机复位](mtk-link.h) 与[双通道配置](mt6885-phy.h) | 停止旧列表、关闭 HCE、保持器件复位。断开 UFS 分支时钟，切换父源，检查 HCI、UniPro 和 M-PHY 复位状态。恢复时钟后利用复位后读到的校准输入计算 TX，配置 RX 和 EQ，逐项回读再建链。 |
 | [受限初始化](mtk-mgmt.h) 与[读请求过滤](ro-policy.h) | 控制器管理命令、LUN、操作码、方向和读取范围均有限制。挂载和整卷读取后清理 device-mapper 映射并停止队列。 |
 
 **观测含义**　`/sys/kernel/rmx_origin` 中 1 代表 PowerKey，2 代表 reboot，3 代表 rtc，4 代表 usb，5 代表 charger，0 代表无法唯一识别。`/sys/kernel/rmx_cold` 中 `initial`、`after_reset`、`final` 分别表示复位之前、复位之后和重新配置后的 22 位匹配图。`changed` 表示写前后的差异，`verified` 表示写后回读匹配。`pm_write=0` 表示没有使能过 LDO，`pll_start=0` 表示没有启动过已关闭的 MSDCPLL。启动原因、控制器复位和供电轨是否曾经断电需要分别判断。
 
 诊断版依赖已可用的 PMIF、外部供电和共享 VA09，以及 MTK 的器件复位和参考时钟通知服务。仅支持指定的板级配置与 USB 诊断路径。成功读到 EROFS 不能证明 Android 用户空间兼容，也不能证明 LK 从未使用 UFS。
+
+**供电边界**　仅允许在 HCI 从未被观测、UFS 分支全门控、软件请求和 DA、PG 同时为关、无过流和硬件请求时改写缺失电源的选择码。VA12、VUFS、VEMC 的目标分别为 1.2 V、1.8 V、2.5 V，按此顺序等待至少 960、1920、240 微秒，再核对各路状态。VEMC 仅处理 VM_MODE=1 的有效 ELR，操作后关回写保护。禁止关断电源、调整带电轨、改变外部 PMIC 或共享 VA09。只读属性 `/sys/kernel/rmx_bias` 中的 `program`、`confirmed` 和 `settled` 分别代表计划修正、已回读选择码和已上电稳定的位图。位 0 至 3 依次代表 VEMC、VUFS、VA12 和 VA09。
+
+**时钟判据**　`/sys/kernel/rmx_source` 保留 MAINPLL 状态、分频计算、潜在 MSDCPLL 消费者和频率计结果。选择值 6 代表 MSDCPLL/2，4 代表 MAINPLL/12。先解除 TOPCKGEN 的 PDN，在下游分支继续门控、复位仍有效时提交 UPDATE。只有实测值与计算值相差不超过 2% 才能继续。计数按 26 MHz 参考、1024 个周期和四分频换算。忙时不占用计数器，退出时恢复调试选择、分频及控制寄存器。频率计无法证明模拟锁相环的抖动指标。
 
 以下测试在普通开发机上使用模拟寄存器，覆盖错误读回、写入被丢弃、参考时钟恢复和链路建立失败。PCI QEMU 另行覆盖通用队列和文件系统流程。
 
@@ -34,6 +39,8 @@ python3 bringup/ufs/test-adapters.py --ack-include "$ACK/include" --cc gcc --cc 
 ```
 
 [板级测试](test-board-adapter.c)在 240 种起始状态下执行交接观测、准入、时钟和供电恢复、M-PHY 配置、建链、四次 Hibern8 及状态导出。它还在首次可读取主机时注入意外状态，并逐次注入 PMIF 读失败。[USB 测试](test-port-adapter.c)核对已上电路径、125 种插线延迟及错误状态。三个构建的输出摘要必须相同。真实电压、时钟锁定、固件服务、中断和整卷读出仍需在设备上验证。
+
+另外两组板级测试分别覆盖 MAINPLL 接管及断电时丢失选择码。各含 112 种 MSDCPLL 未编程的隔离状态。模拟器独立保存 CLK_CFG 和实际频率计输入，能注入选择值正确但输出仍为 26 MHz 的故障。供电测试覆盖顺序、保护窗口、写入丢失、硬件占用、带电配置拒绝及 PG 超时。
 
 ## 2026-12-27 的离线验证记录
 

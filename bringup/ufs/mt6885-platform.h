@@ -65,28 +65,98 @@ static bool rmx_board_read_pmic(u32 reg, u32 *value)
 	return true;
 }
 
-static bool rmx_board_enable(u32 reg, u32 old)
+static bool rmx_board_off(u32 i)
 {
+	struct rmx_cold *c = &rmx_board;
 	u32 v;
 
-	/* The sole PMIC write site. A live rail, active LP or concurrent
-	 * change vetoes the operation. Never alter VA09 or any selector.
-	 */
-	if (rmx_board.phase != 1 || rmx_board.boot_hci != 1 || (old & 3) ||
-	    (reg != MT6359P_RG_LDO_VEMC_EN_ADDR && reg != MT6359P_RG_LDO_VUFS_EN_ADDR &&
-	     reg != MT6359P_RG_LDO_VA12_EN_ADDR) ||
-	    !rmx_board_read_pmic(reg + 4, &v) || (v & 1) ||
-	    !rmx_board_read_pmic(reg, &v) || v != old || !rmx_cold_wait_pmif(0))
+	return i < 3 && c->phase == 1 && !c->line && c->boot_hci == 1 &&
+	       !(c->boot_rails & BIT(i)) && (c->bias.missing & BIT(i)) &&
+	       !(c->pm_write & BIT(i)) && (c->boot_gates & C_BRANCH) == C_BRANCH &&
+	       rmx_cold_gates(c) == c->boot_gates && rmx_cold_mux(c) == c->boot_mux &&
+	       !rmx_cold_rst(c) && rmx_board_read_pmic(0x50, &v) && v == 1 &&
+	       rmx_board_read_pmic(0xa20, &v) && (v & BIT(8)) &&
+	       rmx_board_read_pmic(rmx_ldo_ctl[i] + 6, &v) && v == 0x8000 &&
+	       rmx_board_read_pmic(rmx_ldo_ctl[i], &v) && !(v & 3) &&
+	       rmx_board_read_pmic(rmx_ldo_ctl[i] + 4, &v) && !(v & 1) &&
+	       rmx_board_read_pmic(0x98c, &v) && rmx_pg_mask(v) == (c->pre.da | c->pm_write);
+}
+
+/* This is the only SWINF2 write site. No PMIF reset or VLD cancellation
+ * on a timeout. All callers have fixed P-variant destinations and data.
+ */
+static bool rmx_board_commit(u32 reg, u32 value)
+{
+	lockdep_assert_held(&rmx_ro_lock);
+	if (rmx_board.phase != 1 || rmx_board.boot_hci != 1 ||
+	    (reg != 0x1cbe && reg != 0x1d9a && reg != 0x1c64 &&
+	     reg != 0x1b4e && reg != 0x2024 && reg != 0x1fc0 &&
+	     reg != MT6359P_TMA_KEY_ADDR) || value > 0xffff || !rmx_cold_wait_pmif(0))
 		return false;
-	writel(old | 1, rmx_pmif + 0xc84);
+	writel(value, rmx_pmif + 0xc84);
 	writel(BIT(29) | reg, rmx_pmif + 0xc80);
 	udelay(20);
-	return rmx_board_read_pmic(reg, &v) && v == (old | 1);
+	return rmx_cold_wait_pmif(0);
+}
+
+/* Match the MT6359P regulator driver for VM_MODE=1. Restrict the
+ * protected window to one write and always attempt to close it, even
+ * when a transfer fails. No live voltage or inactive ELR changes.
+ */
+static bool rmx_board_set_off(u32 i, u32 old_code)
+{
+	struct rmx_bias *b = &rmx_board.bias;
+	u32 shift, reg, old, next, v, n;
+	bool ok;
+
+	if (!rmx_board_off(i) || !(b->program & BIT(i)) || (b->confirmed & BIT(i)))
+		return false;
+	shift = i ? 8 : 0;
+	reg = rmx_ldo_sel[i];
+	if (!rmx_board_read_pmic(reg, &old) || ((old >> shift) & 15) != old_code ||
+	    old_code == rmx_ldo_code(i))
+		return false;
+	next = (old & ~(15U << shift)) | (rmx_ldo_code(i) << shift);
+	if (i) {
+		ok = rmx_board_commit(reg, next);
+	} else {
+		if (b->unlock || !rmx_board_read_pmic(MT6359P_TMA_KEY_ADDR, &v) || v)
+			return false;
+		b->unlock = 1;
+		ok = rmx_board_commit(MT6359P_TMA_KEY_ADDR, TMA_KEY) &&
+		     rmx_board_commit(reg, next);
+		for (n = 0; n < 2; n++) {
+			if (rmx_board_commit(MT6359P_TMA_KEY_ADDR, 0) &&
+			    rmx_board_read_pmic(MT6359P_TMA_KEY_ADDR, &v) && !v) {
+				b->relock = 1;
+				break;
+			}
+			ok = false;
+		}
+		if (!b->relock)
+			return false;
+	}
+	return ok && rmx_board_read_pmic(reg, &v) && v == next && rmx_board_off(i);
+}
+
+static bool rmx_board_enable(u32 reg, u32 old)
+{
+	u32 i, v;
+
+	for (i = 0; i < 3; i++)
+		if (reg == rmx_ldo_ctl[i])
+			break;
+	return rmx_board_off(i) && !(old & 3) &&
+	       rmx_board_read_pmic(rmx_ldo_sel[i], &v) &&
+	       ((v >> (i ? 8 : 0)) & 15) == rmx_ldo_code(i) &&
+	       rmx_board_read_pmic(reg, &v) && v == old && rmx_board_commit(reg, old | 1) &&
+	       rmx_board_read_pmic(reg, &v) && v == (old | 1);
 }
 
 static const struct rmx_power_io rmx_physical_power = {
 	.read = rmx_sys_read, .write = rmx_sys_write, .delay = rmx_mtk_delay,
 	.pmic = rmx_board_read_pmic, .enable = rmx_board_enable,
+	.set_off = rmx_board_set_off,
 };
 
 static bool rmx_phy_safe(void)
@@ -124,6 +194,11 @@ static bool rmx_board_survey(struct rmx_link *s)
 	u32 again;
 
 	BUILD_BUG_ON(MT6359P_RG_LDO_VEMC_EN_ADDR != 0x1cbe ||
+		     MT6359P_RG_LDO_VEMC_VOSEL_0_ADDR + 2 != 0x1b4e ||
+		     MT6359P_RG_VUFS_VOSEL_ADDR != 0x2024 ||
+		     MT6359P_RG_VA12_VOSEL_ADDR != 0x1fc0 ||
+		     MT6359P_RG_VA09_VOSEL_ADDR != 0x204e ||
+		     MT6359P_VM_MODE_ADDR != 0x50 || MT6359P_TMA_KEY_ADDR != 0x3a8 ||
 		     MT6359P_RG_LDO_VUFS_EN_ADDR != 0x1d9a ||
 		     MT6359P_RG_LDO_VA12_EN_ADDR != 0x1c64 ||
 		     MT6359P_RG_LDO_VA09_EN_ADDR != 0x1c40 ||
@@ -225,6 +300,21 @@ static ssize_t rmx_source_show(struct kobject *k, struct kobj_attribute *a, char
 }
 static struct kobj_attribute rmx_source_attr = __ATTR_RO(rmx_source);
 
+static ssize_t rmx_bias_show(struct kobject *k, struct kobj_attribute *a, char *buf)
+{
+	struct rmx_bias *b = &rmx_board.bias;
+	int n = sysfs_emit(buf, "RMXBIAS1 pre_sel=%u", READ_ONCE(rmx_board.pre.selectors));
+
+#define BIAS(key) n += sysfs_emit_at(buf, n, " " #key "=%u", READ_ONCE(b->key))
+	BIAS(pg_before); BIAS(pg_after); BIAS(missing); BIAS(program); BIAS(confirmed);
+	BIAS(enabled); BIAS(settled); BIAS(unlock); BIAS(relock); BIAS(order); BIAS(oc); BIAS(owners);
+#undef BIAS
+	n += sysfs_emit_at(buf, n, " park_raw=%u park_khz=%u",
+			   READ_ONCE(rmx_board.src.raw[3]), READ_ONCE(rmx_board.src.measured[3]));
+	return n + sysfs_emit_at(buf, n, "\n");
+}
+static struct kobj_attribute rmx_bias_attr = __ATTR_RO(rmx_bias);
+
 int __init rmx_cold_bind(u32 gates, u32 mux, u32 rails, u32 state, u32 supply,
 			 u32 ce, u32 cs, u32 ref, u32 running);
 int __init rmx_cold_bind(u32 gates, u32 mux, u32 rails, u32 state, u32 supply,
@@ -245,5 +335,7 @@ int __init rmx_cold_bind(u32 gates, u32 mux, u32 rails, u32 state, u32 supply,
 	rmx_early_ref = ref;
 	rmx_early_lists = running;
 	rc = sysfs_create_file(kernel_kobj, &rmx_source_attr.attr);
+	if (!rc)
+		rc = sysfs_create_file(kernel_kobj, &rmx_bias_attr.attr);
 	return rc ? rc : sysfs_create_file(kernel_kobj, &rmx_cold_attr.attr);
 }

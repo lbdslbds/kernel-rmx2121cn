@@ -75,10 +75,11 @@ static bool enable(u32 r, u32 v)
 	if (++pm_en == reject_en) return false;
 	pm[r] |= 1;
 	pm[r + 4] = 1;
+	pm[0x98c] |= r == 0x1cbe ? 16U : r == 0x1d9a ? 64U : 2048U;
 	return true;
 }
 
-static const struct rmx_power_io hw = {peek, poke, get_pm, enable, delay};
+static const struct rmx_power_io hw = {peek, poke, get_pm, enable, delay, NULL};
 
 static bool phy_ok(void)
 {
@@ -137,8 +138,12 @@ static void init(u32 missing, u32 gates, u32 mux, bool off)
 	pm[0x40e] = 0x5aa5; pm[8] = 0x5930; pm[0xa20] = 0x100;
 	pm[0x50] = 1; pm[0x1b4c] = 10; pm[0x1b4e] = 8;
 	pm[0x2024] = 12 << 8; pm[0x1fc0] = 6 << 8; pm[0x204e] = 2 << 8;
-	for (u32 i = 0; i < 4; i++)
+	for (u32 i = 0; i < 4; i++) {
 		pm[rmx_ldo_ctl[i]] = pm[rmx_ldo_ctl[i] + 4] = !(missing & (1U << i));
+		pm[rmx_ldo_ctl[i] + 6] = 0x8000;
+		if (!(missing & (1U << i)))
+			pm[0x98c] |= 1U << (i == 0 ? 4 : i == 1 ? 6 : 9 + i);
+	}
 }
 
 static bool attempt(void)
@@ -262,7 +267,7 @@ int main(void)
 	 * update strobes. Status mirrors the selector, not the strobe.
 	 */
 	for (i = 1; i <= 16; i++) {
-		if (i == 6 || i == 10 || i == 8) continue;
+		if (i == 6 || i == 9 || i == 11) continue;
 		init(0, 0, 6, false);
 		drop = i;
 		assert(!attempt() && low && high && c.line && !dispatch_count);

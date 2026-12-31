@@ -13,6 +13,7 @@ struct rmx_power_io {
 	bool (*pmic)(u32 addr, u32 *value);
 	bool (*enable)(u32 addr, u32 previous);
 	void (*delay)(u32 us);
+	bool (*set_off)(u32 index, u32 old_code);
 };
 
 struct rmx_supply {
@@ -22,7 +23,12 @@ struct rmx_supply {
 struct rmx_source {
 	u32 main_con, main_pcw, main_pwr, khz, users, target, initial, selected;
 	u32 pg, oc, op[4], cfg[4], votes, checked;
-	u32 raw[3], measured[3], meter, restored;
+	u32 raw[4], measured[4], meter, restored;
+};
+
+struct rmx_bias {
+	u32 pg_before, pg_after, missing, program, confirmed, enabled, settled;
+	u32 unlock, relock, order, oc, owners;
 };
 
 struct rmx_cold {
@@ -35,6 +41,7 @@ struct rmx_cold {
 	struct rmx_supply pre, active;
 	struct rmx_phy_result phy;
 	struct rmx_source src;
+	struct rmx_bias bias;
 };
 
 /* MT6885 differs from MT8192. CLK_CFG_12[18:16] and UPDATE1[19].
@@ -78,6 +85,18 @@ static inline bool rmx_cold_pmic(struct rmx_cold *c, u32 reg, u32 *v)
 }
 
 static const u32 rmx_ldo_ctl[4] = { 0x1cbe, 0x1d9a, 0x1c64, 0x1c40 };
+static const u32 rmx_ldo_sel[4] = { 0x1b4e, 0x2024, 0x1fc0, 0x204e };
+static const u32 rmx_ldo_ramp[3] = { 240, 1920, 960 };
+
+static inline u32 rmx_pg_mask(u32 status)
+{
+	return ((status >> 4) & 1) | ((status >> 5) & 2) | ((status >> 9) & 12);
+}
+
+static inline u32 rmx_ldo_code(u32 i)
+{
+	return (C_BOARD_SEL >> (4 * i)) & 15;
+}
 
 static inline bool rmx_cold_supplies(struct rmx_cold *c, struct rmx_supply *v)
 {
@@ -112,16 +131,62 @@ static inline bool rmx_same_supplies(const struct rmx_supply *a, const struct rm
 	       a->selectors == b->selectors && a->trap == b->trap && a->ext == b->ext;
 }
 
-/* An already live rail may be controlled by the PMIC sequencer. Leave
- * those controls intact. Only enable a missing LDO with its existing
- * board voltage selection. Never lower, retune, or turn off a supply.
- * VA09 is shared with the cabled USB diagnostic. VCCQ2 is external.
+static inline bool rmx_bias_status(struct rmx_cold *c, u32 expected)
+{
+	const u32 regs[] = { 0x1fa0, 0x2026, 0x1fb4, 0x2032 };
+	const u32 shift[] = { 8, 7, 6, 6 };
+	u32 pg, v, i;
+
+	C_NEED(rmx_cold_pmic(c, 0x98c, &pg));
+	c->bias.pg_after = rmx_pg_mask(pg);
+	for (i = 0; i < 4; i++) {
+		C_NEED(rmx_cold_pmic(c, regs[i], &v));
+		c->bias.oc |= ((v >> shift[i]) & 1) << i;
+	}
+	C_NEED(c->bias.pg_after == expected && !c->bias.oc);
+	return true;
+}
+
+/* Check the complete rail plan before issuing even the first write.
+ * Require exclusive SW ownership on every missing supply, including
+ * those for which the selector already matches. Never change VA09 or
+ * the external supply. No command accepts an address or voltage.
+ */
+static inline bool rmx_bias_plan(struct rmx_cold *c, u32 missing)
+{
+	struct rmx_bias *b = &c->bias;
+	u32 i, v, code;
+
+	C_NEED(!missing || (c->boot_hci == 1 && (c->boot_gates & C_BRANCH) == C_BRANCH));
+	b->missing = missing;
+	C_NEED(rmx_bias_status(c, c->pre.da));
+	b->pg_before = b->pg_after;
+	for (i = 0; i < 4; i++) {
+		C_NEED(rmx_cold_pmic(c, rmx_ldo_ctl[i] + 6, &v));
+		if (v == 0x8000)
+			b->owners |= 1U << i;
+		code = (c->pre.selectors >> (4 * i)) & 15;
+		if (code != rmx_ldo_code(i))
+			b->program |= 1U << i;
+	}
+	C_NEED(!(missing & ~b->owners) && !(b->program & ~missing) &&
+	       (!b->program || c->hw->set_off));
+	if (missing) {
+		c->hw->delay(200);
+		C_NEED(rmx_bias_status(c, c->pre.da));
+	}
+	return true;
+}
+
+/* DA, PG and software state must all report off before programming
+ * a selector. Respect the individual MT6359P ramp times. Keep VCC last.
  */
 static inline bool rmx_cold_rails(struct rmx_cold *c)
 {
 	const struct rmx_supply *p = &c->pre;
+	struct rmx_bias *b = &c->bias;
 	struct rmx_supply t;
-	u32 i, n, x, missing, en;
+	u32 i, n, x, missing, en, bit;
 
 	C_NEED(rmx_cold_supplies(c, &c->pre));
 	c->hw->delay(200);
@@ -129,32 +194,44 @@ static inline bool rmx_cold_rails(struct rmx_cold *c)
 	       p->ext && (p->da & 8) && p->da == c->boot_rails);
 	missing = 15U ^ p->da;
 	C_NEED(!(missing & (p->enabled | p->lp)) && !p->lp &&
-	       p->trap == 1 && p->selectors == C_BOARD_SEL);
-	/* Existing, quiescent hardware must have been unobservable if
-	 * any rail is absent. First bring up the PHY supply, VCC last.
-	 */
-	C_NEED(!missing || (c->boot_hci == 1 && (c->boot_gates & C_SYS) == C_SYS));
+	       p->trap == 1 && rmx_bias_plan(c, missing));
 	for (i = 3; i-- > 0;) {
-		if (!(missing & (1U << i)))
+		bit = 1U << i;
+		if (!(missing & bit))
 			continue;
 		en = rmx_ldo_ctl[i];
+		if (b->program & bit) {
+			C_NEED(c->hw->set_off(i, (p->selectors >> (4 * i)) & 15));
+			b->confirmed |= bit;
+		}
+		C_NEED(rmx_cold_pmic(c, rmx_ldo_sel[i], &x) &&
+		       ((x >> (i ? 8 : 0)) & 15) == rmx_ldo_code(i));
 		C_NEED(rmx_cold_pmic(c, en, &x) && !(x & 3) &&
 		       c->hw->enable(en, x));
-		c->pm_write |= 1U << i;
-		c->hw->delay(1000);
+		c->pm_write |= bit;
+		b->enabled |= bit;
+		b->order = (b->order << 4) | bit;
+		c->hw->delay(rmx_ldo_ramp[i]);
 		for (n = 0; n < 50; n++) {
 			C_NEED(rmx_cold_pmic(c, en + 4, &x));
-			if (x & 1)
-				break;
+			if (x & 1) {
+				C_NEED(rmx_cold_pmic(c, 0x98c, &x));
+				if (rmx_pg_mask(x) & bit)
+					break;
+			}
 			c->hw->delay(100);
 		}
-		C_NEED(n < 50);
+		C_NEED(n < 50 && rmx_bias_status(c, p->da | b->enabled));
+		b->settled |= bit;
 	}
 	if (missing)
 		c->hw->delay(12000);
 	t.da = 15;
 	t.enabled |= missing;
-	C_NEED(rmx_cold_supplies(c, &c->active) && rmx_same_supplies(&t, &c->active));
+	t.selectors = C_BOARD_SEL;
+	C_NEED(rmx_cold_supplies(c, &c->active) && rmx_same_supplies(&t, &c->active) &&
+	       rmx_bias_status(c, 15) && b->program == b->confirmed &&
+	       b->enabled == b->settled && b->unlock == b->relock);
 	return true;
 }
 
@@ -260,7 +337,7 @@ static inline bool rmx_source_rails(struct rmx_cold *c, u32 step)
 	u32 i, pg, oc, en, cfg;
 
 	C_NEED(rmx_cold_pmic(c, 0x98c, &pg) && rmx_cold_pmic(c, 0x1fa0, &oc));
-	pg = ((pg >> 4) & 1) | ((pg >> 5) & 2) | ((pg >> 9) & 12);
+	pg = rmx_pg_mask(pg);
 	oc = (oc >> 8) & 1;
 	if (!step) {
 		s->pg = pg;
@@ -292,7 +369,7 @@ static inline bool rmx_source_meter(struct rmx_cold *c, u32 idx)
 	struct rmx_source *s = &c->src;
 	u32 dbg, misc, sel, div, expected, pass, n, ctl, raw = 0;
 
-	C_NEED(idx < 3 && !(s->meter & (1U << idx)) && !io->read(RMX_TOP, 0x220));
+	C_NEED(idx < 4 && !(s->meter & (1U << idx)) && !io->read(RMX_TOP, 0x220));
 	dbg = io->read(RMX_TOP, 0x17c);
 	misc = io->read(RMX_TOP, 0x140);
 	sel = (dbg & 0xffffc0fcU) | (51U << 8) | 1;
@@ -330,7 +407,7 @@ restore:
 	C_NEED(!io->read(RMX_TOP, 0x220) && io->read(RMX_TOP, 0x17c) == dbg &&
 	       io->read(RMX_TOP, 0x140) == misc);
 	s->restored |= 1U << idx;
-	expected = s->selected == C_MAIN_DIV12 ? s->khz : 192000;
+	expected = idx == 3 ? 26000 : s->selected == C_MAIN_DIV12 ? s->khz : 192000;
 	C_NEED(s->measured[idx] >= expected - expected / 50 &&
 	       s->measured[idx] <= expected + expected / 50);
 	s->meter |= 1U << idx;
@@ -385,15 +462,30 @@ static inline bool rmx_cold_clocks(struct rmx_cold *c)
 	u32 gates = rmx_cold_gates(c), mux = rmx_cold_mux(c);
 
 	C_NEED(gates != ~0U && (mux & 7) < 7 && rmx_source_live(c));
+	/* CLK_CFG_12 is a shadow. An UPDATE issued with PDN asserted can
+	 * leave ufs_sel at 26 MHz despite reading back the new index.
+	 * Wake the mux first. Keep all downstream clocks gated under reset.
+	 */
+	if (mux & 0x80) {
+		rmx_clock_write(c, RMX_TOP, 0xd8, C_PDN);
+		c->hw->delay(20);
+		C_NEED(rmx_cold_mux(c) == (mux & 7));
+	}
+	if (c->phase == 7 && c->src.target == C_MAIN_DIV12)
+		C_NEED(mux == 0x80 && gates == c->gates_off && rmx_cold_rst(c) == C_RESET &&
+		       rmx_source_meter(c, 3));
 	if ((mux & 7) != c->src.selected) {
 		C_NEED((gates & C_SYS) == C_SYS);
 		rmx_cold_parent(c, true);
+	} else if (mux & 0x80) {
+		rmx_clock_write(c, RMX_TOP, 8, C_UPD);
 	}
-	if (mux & 0x80)
-		rmx_clock_write(c, RMX_TOP, 0xd8, C_PDN);
-	c->hw->delay(10);
+	c->hw->delay(50);
 	c->mux_on = rmx_cold_mux(c);
 	C_NEED(c->mux_on == c->src.selected);
+	if (c->phase == 7 && c->src.target == C_MAIN_DIV12)
+		C_NEED(rmx_cold_gates(c) == gates && rmx_cold_rst(c) == C_RESET &&
+		       rmx_source_meter(c, 1) && rmx_source_live(c) && rmx_cold_rst(c) == C_RESET);
 	if (gates & C_CG3)
 		rmx_clock_write(c, RMX_INFRA, 0xc4, C_CG3);
 	if (gates & C_CG2)
@@ -415,8 +507,10 @@ static inline bool rmx_cold_check(struct rmx_cold *c, u32 step)
 	       !rmx_cold_rst(c));
 	if (c->src.target == C_MAIN_DIV12) {
 		C_NEED(rmx_main_live(c) && rmx_source_rails(c, step));
-		if (step == 0 || step == 2 || step == 9)
-			C_NEED(rmx_source_meter(c, step == 9 ? 2 : step / 2));
+		if (step == 0 || step == 9)
+			C_NEED(rmx_source_meter(c, step == 9 ? 2 : 0));
+		if (step >= 2)
+			C_NEED((c->src.meter & 11) == 11);
 		C_NEED(rmx_source_live(c) && rmx_cold_mux(c) == c->src.selected);
 	}
 	c->checkpoints |= 1U << step;
@@ -505,13 +599,14 @@ static inline bool rmx_cold_cycle(struct rmx_cold *c)
 	goto release;
 recover:
 	c->rollback = 1;
+	rmx_clock_write(c, RMX_TOP, 0xd8, C_PDN);
+	io->delay(20);
 	/* Only switch back when all three consumers are gated. */
 	if (rmx_cold_gates(c) == (C_BRANCH | (c->boot_gates & C_AES))) {
 		c->src.selected = c->src.initial;
 		if (rmx_source_live(c))
 			rmx_cold_parent(c, true);
 	}
-	rmx_clock_write(c, RMX_TOP, 0xd8, C_PDN);
 	rmx_clock_write(c, RMX_INFRA, 0xc4, C_CG3);
 	rmx_clock_write(c, RMX_INFRA, 0xa8, C_CG2);
 	io->delay(150);
