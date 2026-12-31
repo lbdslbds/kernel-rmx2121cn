@@ -27,6 +27,14 @@ do
 done
 ```
 
+使用同一版 ACK 的寄存器头文件，可以运行[板级联合测试](test-adapters.py)。`cold=true` 的内核构建在修改 ACK 树之前自动执行这一检查。测试只用内存模拟硬件，覆盖缺少供电、分支门控、PLL 关闭和 USB 控制器复位。测试不需要手机或分区镜像。
+
+```sh
+python3 bringup/ufs/test-adapters.py --ack-include "$ACK/include" --cc gcc --cc clang --sanitize
+```
+
+[板级测试](test-board-adapter.c)在 240 种起始状态下执行交接观测、准入、时钟和供电恢复、M-PHY 配置、建链、四次 Hibern8 及状态导出。它还在首次可读取主机时注入意外状态，并逐次注入 PMIF 读失败。[USB 测试](test-port-adapter.c)核对已上电路径、125 种插线延迟及错误状态。三个构建的输出摘要必须相同。真实电压、时钟锁定、固件服务、中断和整卷读出仍需在设备上验证。
+
 ## 2026-12-27 的离线验证记录
 
 采用同一份 [实验内核](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52104827598) 的六轮复测合计 143 次冷启动，均通过认证 Shell。控制器追踪累计 13,052 条介质读取命令，没有介质写入。每一轮都在同一连接空闲 60 秒后复查。47 次启动检查了分段线性映射和两个只读挂载。[第一次整文件传输](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52107914094) 和 [独立复测](https://github.com/lbdslbds/kernel-rmx2121cn/actions/runs/52108213971) 各通过同一条认证连接传回 10,846,208 字节，接收端与生成端的两个文件摘要分别相同。

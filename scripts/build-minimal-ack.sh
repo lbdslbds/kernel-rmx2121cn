@@ -136,6 +136,12 @@ git -C "$source_dir" show -s --format=fuller HEAD > "$diagnostics/source-commit.
 git -C "$source_dir" rev-parse HEAD^{tree} > "$diagnostics/source-tree.txt"
 git -C "$source_dir" status --porcelain > "$diagnostics/source-status-before.txt"
 [[ ! -s "$diagnostics/source-status-before.txt" ]]
+if [[ "$cold" == 1 ]]; then
+  # Exercise the actual board adapters with fake MMIO and the very same
+  # PMIC register headers. The executables stay outside the kernel tree.
+  python3 "$project_dir/bringup/ufs/test-adapters.py" --ack-include "$source_dir/include" \
+    --cc gcc --cc clang --sanitize
+fi
 python3 "$inputs/source-patches.py" --source "$source_dir" \
   --patches "$project_dir/patches/minimal-ack" --diagnostics "$diagnostics"
 verify_flags=()
